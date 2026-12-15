@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Eye, EyeOff, LogIn, Sparkles, ArrowLeft } from 'lucide-react';
@@ -17,21 +17,36 @@ const DEMO = [
 
 export default function LoginPage() {
   const router = useRouter();
-  const { error: toastError, success } = useToast();
+  const { error: toastError, success, clear: clearToasts } = useToast();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Synchronous lock: state updates are async, so a fast double submit could
+  // fire two login calls and race each other's responses.
+  const submittingRef = useRef(false);
+
+  // Prefill the email when arriving from register ("این ایمیل قبلاً ثبت شده" → ورود).
+  useEffect(() => {
+    try {
+      const prefill = new URLSearchParams(window.location.search).get('email');
+      if (prefill) setEmail(prefill);
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   const submit = async (e: React.FormEvent, creds?: { email: string; password: string }) => {
     e.preventDefault();
-    if (loading) return;
+    if (submittingRef.current) return;
     const em = creds?.email ?? email;
     const pw = creds?.password ?? password;
     if (!em || !pw) {
       toastError('اطلاعات ناقص', 'ایمیل و رمز عبور را وارد کن.');
       return;
     }
+    submittingRef.current = true;
+    clearToasts();
     setLoading(true);
     try {
       // Abort a stuck request instead of leaving the button spinning forever.
@@ -67,6 +82,7 @@ export default function LoginPage() {
         throw new Error('اتصال نشست برقرار نشد. لطفاً دوباره تلاش کن؛ اگر مشکل ادامه داشت، صفحه را در تب جدید باز کن.');
       }
 
+      clearToasts();
       success('خوش آمدی!', 'در حال ورود به داشبورد...');
       const params = new URLSearchParams(window.location.search);
       const next = params.get('next');
@@ -88,6 +104,7 @@ export default function LoginPage() {
       const msg = err instanceof Error ? err.message : 'خطای ناشناخته';
       toastError('ورود ناموفق', err instanceof Error && err.name === 'AbortError' ? 'پاسخ سرور بیش از حد طول کشید. دوباره تلاش کن.' : msg);
       setLoading(false);
+      submittingRef.current = false;
     }
   };
 
