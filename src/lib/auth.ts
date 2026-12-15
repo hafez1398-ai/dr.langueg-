@@ -14,6 +14,8 @@ import { getDb } from '@/lib/db';
  */
 
 export const SESSION_COOKIE = 'lingua_session';
+/** Secondary header carrying the same session token — some reverse proxies strip `Authorization`. */
+export const TOKEN_HEADER = 'x-lingua-token';
 const SESSION_DAYS = 7;
 
 function secretKey(): Uint8Array {
@@ -123,13 +125,27 @@ export function clearSessionCookie(res: NextResponse, req?: Request): void {
   });
 }
 
-/** Extract a session token from an Authorization: Bearer header or an explicit cookie value. */
+/**
+ * Extract a session token from the request. Three carriers are supported so the
+ * session survives proxies that drop headers:
+ *   1. `Authorization: Bearer <token>` (standard)
+ *   2. `X-Lingua-Token: <token>`     (if `Authorization` is stripped in transit)
+ *   3. `?token=<token>` query param  (last resort, if all custom headers are stripped)
+ */
 export function tokenFromHeader(req?: Request): string | null {
   if (!req) return null;
   const auth = req.headers.get('authorization');
   if (auth && /^Bearer\s+/i.test(auth)) {
     const t = auth.replace(/^Bearer\s+/i, '').trim();
     if (t) return t;
+  }
+  const alt = req.headers.get(TOKEN_HEADER);
+  if (alt && alt.trim()) return alt.trim();
+  try {
+    const q = new URL(req.url).searchParams.get('lingua_token');
+    if (q && /^[A-Za-z0-9._-]+$/.test(q)) return q;
+  } catch {
+    /* malformed URL — ignore */
   }
   return null;
 }
@@ -147,7 +163,9 @@ export async function getUserFromToken(token: string | null | undefined): Promis
       | undefined;
     if (!row || row.status !== 'active') return null;
     return { id: row.id, email: row.email, name: row.name, role: row.role, level: row.level };
-  } catch {
+  } catch (err) {
+    // Never fail silently here: a DB hiccup would otherwise look like an invalid session.
+    console.error('[auth] session lookup failed:', err);
     return null;
   }
 }

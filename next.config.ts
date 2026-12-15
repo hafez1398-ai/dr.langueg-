@@ -9,6 +9,15 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        // HTML pages must never be stored by a proxy/CDN: after a deployment a
+        // cached page would reference stale JS chunks and break the session flow.
+        // (Static assets under /_next/static keep their own immutable caching.)
+        source: '/((?!_next/static|_next/image|api/).*)',
+        headers: [
+          { key: 'Cache-Control', value: 'no-cache, must-revalidate' },
+        ],
+      },
+      {
         source: '/(.*)',
         headers: [
           // The live preview embeds the app in an iframe on a different origin,

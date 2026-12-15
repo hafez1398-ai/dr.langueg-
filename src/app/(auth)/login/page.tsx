@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { Eye, EyeOff, LogIn, Sparkles, ArrowLeft } from 'lucide-react';
 import { Logo } from '@/components/logo';
 import { useToast } from '@/components/toast';
-import { setAuthToken, authHeaders } from '@/lib/auth-client';
+import { setAuthToken, checkSessionDetailed } from '@/lib/auth-client';
 import { TokenRedirect } from '@/components/token-redirect';
 
 const DEMO = [
@@ -74,12 +74,20 @@ export default function LoginPage() {
       // browser blocks the HttpOnly cookie inside embedded/private contexts).
       if (json.data?.token) setAuthToken(json.data.token);
 
-      // Verify the session really works: via the cookie OR via the Bearer token.
-      const hasSession = await fetch('/api/auth/me', { credentials: 'same-origin', headers: { ...authHeaders() } })
-        .then((r) => r.ok)
-        .catch(() => false);
-      if (!hasSession) {
-        throw new Error('اتصال نشست برقرار نشد. لطفاً دوباره تلاش کن؛ اگر مشکل ادامه داشت، صفحه را در تب جدید باز کن.');
+      // Verify the session really works: via the cookie OR via the token
+      // (multiple carriers, cache-bypassing — see checkSessionDetailed).
+      // One extra retry absorbs a transient network hiccup.
+      let check = await checkSessionDetailed();
+      if (check.state !== 'ok') {
+        await new Promise((r) => setTimeout(r, 600));
+        check = await checkSessionDetailed();
+      }
+      if (check.state !== 'ok') {
+        // Include the transport/http status so the cause is visible in the toast
+        // and the console (0 = network failure, 401 = token rejected, 5xx = server).
+        console.error('[login] session verification failed:', check);
+        const code = check.status === 0 ? 'خطای شبکه' : `کد ${check.status}`;
+        throw new Error(`اتصال نشست برقرار نشد (${code}). لطفاً دوباره تلاش کن؛ اگر مشکل ادامه داشت، صفحه را در تب جدید باز کن.`);
       }
 
       clearToasts();

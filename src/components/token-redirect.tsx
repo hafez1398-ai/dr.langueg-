@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { getAuthToken, authHeaders, clearAuthToken } from '@/lib/auth-client';
+import { getAuthToken, checkSession, clearAuthToken } from '@/lib/auth-client';
 
 /**
  * If a cookie-less session token exists in storage and the server didn't see a
@@ -12,11 +12,12 @@ export function TokenRedirect({ to = '/dashboard' }: { to?: string }) {
   useEffect(() => {
     if (!getAuthToken()) return;
     let cancelled = false;
-    fetch('/api/auth/me', { credentials: 'same-origin', headers: { ...authHeaders() } })
-      .then((r) => {
+    checkSession()
+      .then((state) => {
         if (cancelled) return;
-        if (r.ok) window.location.replace(to);
-        else if (r.status === 401) clearAuthToken();
+        if (state === 'ok') window.location.replace(to);
+        else if (state === 'unauthorized') clearAuthToken();
+        // 'error' (network/5xx): keep the token and stay put — try again later.
       })
       .catch(() => {});
     return () => {

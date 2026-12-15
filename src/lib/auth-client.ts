@@ -89,5 +89,76 @@ export function clearAuthToken(): void {
 /** Headers to merge into API requests (adds Authorization only when a token exists). */
 export function authHeaders(): Record<string, string> {
   const token = getAuthToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  if (!token) return {};
+  // Send the token in two carriers: `Authorization` is standard, but some proxies
+  // strip it in transit — `X-Lingua-Token` gets through where that happens.
+  return { Authorization: `Bearer ${token}`, 'X-Lingua-Token': token };
+}
+
+/**
+ * Last-resort carrier: append the token to the URL as `?lingua_token=...` when
+ * custom headers are being stripped end-to-end. The server accepts it in
+ * `tokenFromHeader()`; routes ignore the extra query param.
+ */
+export function withTokenQuery(url: string): string {
+  const token = getAuthToken();
+  if (!token) return url;
+  try {
+    const u = new URL(url, typeof window !== 'undefined' ? window.location.origin : 'http://localhost');
+    if (u.searchParams.has('lingua_token')) return url;
+    u.searchParams.set('lingua_token', token);
+    return u.pathname + u.search + u.hash;
+  } catch {
+    return url;
+  }
+}
+
+export type SessionCheck = 'ok' | 'unauthorized' | 'error';
+
+export interface SessionCheckResult {
+  state: SessionCheck;
+  /** HTTP status of the last attempt (0 = network failure) — for diagnostics. */
+  status: number;
+}
+
+/**
+ * Check the current session through `/api/auth/me`.
+ * - Sends the token via both `Authorization` and `X-Lingua-Token`.
+ * - Bypasses HTTP caches (`cache: 'no-store'`) so a stale cached 401 can never
+ *   re-appear right after a successful login.
+ * - If the server answers 401 while we DO hold a token, retries once with the
+ *   token in the query string — the last-resort carrier when a proxy strips
+ *   custom headers end-to-end.
+ * - Distinguishes a real 401 ('unauthorized' → token is dead, clear it) from a
+ *   transient network/5xx failure ('error' → keep the token, retry later).
+ */
+export async function checkSessionDetailed(): Promise<SessionCheckResult> {
+  const attempt = async (url: string, headers: Record<string, string>): Promise<Response | null> => {
+    try {
+      return await fetch(url, { credentials: 'same-origin', cache: 'no-store', headers });
+    } catch {
+      return null;
+    }
+  };
+  let res = await attempt('/api/auth/me', { ...authHeaders() });
+  if (res && res.status === 401 && getAuthToken()) {
+    try {
+      await res.body?.cancel();
+    } catch {
+      /* ignore */
+    }
+    res = await attempt(withTokenQuery('/api/auth/me'), {});
+  }
+  if (!res) return { state: 'error', status: 0 };
+  if (res.ok) return { state: 'ok', status: res.status };
+  return { state: res.status === 401 ? 'unauthorized' : 'error', status: res.status };
+}
+
+export async function checkSession(): Promise<SessionCheck> {
+  return (await checkSessionDetailed()).state;
+}
+
+/** Convenience boolean wrapper around checkSession(). */
+export async function verifySession(): Promise<boolean> {
+  return (await checkSession()) === 'ok';
 }

@@ -7,7 +7,7 @@ import { Eye, EyeOff, UserPlus, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { Logo } from '@/components/logo';
 import { useToast } from '@/components/toast';
 import { apiGet } from '@/lib/client-api';
-import { setAuthToken, authHeaders } from '@/lib/auth-client';
+import { setAuthToken, checkSessionDetailed } from '@/lib/auth-client';
 import { TokenRedirect } from '@/components/token-redirect';
 
 const GOALS = [
@@ -73,10 +73,9 @@ export default function RegisterPage() {
         throw new Error(json?.error || 'ثبت‌نام ناموفق بود.');
       }
       if (json.data?.token) setAuthToken(json.data.token);
-      const hasSession = await fetch('/api/auth/me', { credentials: 'same-origin', headers: { ...authHeaders() } })
-        .then((r) => r.ok)
-        .catch(() => false);
-      if (!hasSession) {
+      const check = await checkSessionDetailed();
+      if (check.state !== 'ok') {
+        console.error('[register] session verification failed:', check);
         throw new Error('حساب ساخته شد، اما اتصال نشست برقرار نشد. لطفاً از صفحهٔ ورود وارد شو.');
       }
       clearToasts();
