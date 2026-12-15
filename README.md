@@ -1,1 +1,174 @@
-# dr.langueg-
+# LINGUA AI — پلتفرم هوشمند یادگیری زبان انگلیسی برای فارسی‌زبانان
+
+> یک اکوسیستم کامل یادگیری انگلیسی: تعیین سطح هوشمند ۷ مهارتی، برنامهٔ روزانهٔ تطبیقی، درس‌های تصویری، مرور فاصله‌دار SM-2، آزمایشگاه مکالمه و تلفظ با هوش مصنوعی، معلم خصوصی هوشمند، داستان‌های تعاملی، کلاس‌های معلم و پنل کامل مدیریت.
+
+ساخته‌شده با **Next.js 15 (App Router) + React 19 + TypeScript + Tailwind CSS + SQLite (better-sqlite3)** — رابط کاربری کاملاً RTL و فارسی، با پشتیبانی از حالت روشن/تاریک.
+
+---
+
+## ✨ قابلیت‌ها
+
+### برای زبان‌آموز
+| بخش | توضیح |
+|---|---|
+| **آزمون تعیین سطح** (`/placement`) | ۷ مهارت (واژگان، گرامر، درک مطلب، شنیداری، مکالمه، تلفظ، ساخت جمله) در ۷ مرحله؛ نتیجه: سطح CEFR + نقاط قوت و ضعف + دورهٔ پیشنهادی |
+| **داشبورد** (`/dashboard`) | برنامهٔ روزانهٔ تطبیقی، آمادگی برای سطح بعد، پیش‌بینی یادگیری، اعلان‌ها، اهداف روزانه |
+| **دوره‌ها** (`/courses`, `/lessons/[id]`) | ۶ سطح CEFR، ۱۵ واحد، ۵۲ درس با بخش‌های متنوع (تصویری، واژگان، گرامر، شنیداری، مکالمه، تمرین) |
+| **واژگان** (`/vocabulary`, `/vocabulary/review`) | ۳۰۸ واژهٔ تصویری با تلفظ، مثال و الگوریتم مرور فاصله‌دار SM-2 |
+| **گرامر** (`/grammar`, `/grammar/[slug]`) | ۴۴ مبحث با توضیح فارسی، مثال و آزمون تعاملی + تشخیص خطاهای رایج فارسی‌زبان‌ها |
+| **تمرین** (`/practice`) | آزمون‌های تطبیقی بر اساس ضعیف‌ترین مهارت |
+| **آزمایشگاه مکالمه** (`/conversation`) | ۱۱ سناریوی نقش‌آفرینی با شخصیت AI، تصحیح لحظه‌ای، پیشنهاد جمله و گزارش عملکرد |
+| **آزمایشگاه تلفظ** (`/pronunciation`) | ۳۴ تمرین صداهای دشوار (th, w, ɪ/iː, ...) با تشخیص گفتار مرورگر و امتیازدهی |
+| **داستان‌های تعاملی** (`/stories`) | ۵ داستان سطح‌بندی‌شده با ترجمهٔ پاراگرافی، واژگان و آزمون درک مطلب |
+| **معلم هوشمند** (`/tutor`) | چت با معلم شخصی‌سازی‌شده که سطح، اهداف و اشتباهاتت را می‌شناسد |
+| **پیشرفت** (`/progress`) | نمودار فعالیت، تسلط مهارت‌ها، آمادگی CEFR، خطاهای پرتکرار، دستاوردها |
+| **کلاس‌های من** (`/classes`) | پیوستن با کد دعوت و مشاهدهٔ تکالیف |
+| **پروفایل** (`/profile`) | هدف روزانه، علاقه‌مندی‌ها، تغییر رمز، تم |
+
+### برای معلم
+- `/teacher`: لیست کلاس‌ها با کد دعوت، اعضای کلاس با دقیقهٔ هفتگی/میانگین نمره/زنجیره، ساخت تکلیف از درس‌ها و رصد درصد تکمیل.
+
+### برای مدیر
+- `/admin` — داشبورد KPI با نمودار ۱۴ روزه
+- `/admin/users` — جستجو، فیلتر، تغییر نقش/وضعیت/طرح/سطح/هدف روزانه
+- `/admin/content` — مدیریت کامل واژگان/گرامر/داستان/تلفظ (CRUD)
+- `/admin/analytics` — تحلیل روند، دقت مهارت‌ها، خطاهای پرتکرار، نگهداشت واژگان، توزیع سطح
+- `/admin/ai` — وضعیت ارائه‌دهندهٔ AI، مصرف توکن، آزمایش اتصال، سهمیه‌های روزانه
+- `/admin/classes` — ساخت کلاس + مدیریت قیمت طرح‌ها
+- `/admin/settings` — تنظیمات سایت، اعلان سراسری، حالت تعمیر، ثبت‌نام، قابلیت‌ها، گزارش ممیزی
+
+---
+
+## 🚀 شروع سریع
+
+```bash
+npm install
+cp .env.example .env.local     # اختیاری — پیش‌فرض‌ها بدون کلید AI هم کار می‌کنند
+npm run db:setup               # ساخت دیتابیس SQLite + دادهٔ دمو
+npm run dev                    # http://localhost:3000
+```
+
+### حساب‌های دمو
+
+| نقش | ایمیل | رمز |
+|---|---|---|
+| مدیر | `admin@lingua.ai` | `Admin@12345` |
+| معلم | `teacher@lingua.ai` | `Teacher@12345` |
+| زبان‌آموز | `student@lingua.ai` | `Student@12345` |
+
+> صفحهٔ ورود دکمه‌های ورود سریع دارد.
+
+### اسکریپت‌ها
+
+| دستور | کار |
+|---|---|
+| `npm run dev` | سرور توسعه روی `0.0.0.0:3000` |
+| `npm run build` / `npm start` | نسخهٔ production |
+| `npm run typecheck` | بررسی TypeScript |
+| `npm test` | اجرای تست‌ها (Vitest) |
+| `npm run db:setup` | ریست + seed |
+| `npm run db:reset` | فقط ریست |
+| `npm run content:check` | اعتبارسنجی سازگاری محتوای درسی (واژگان درس‌ها، پاسخ‌ها، ...) |
+
+---
+
+## 🤖 هوش مصنوعی
+
+پیش‌فرض: **موتور محلی قطعی** (`AI_PROVIDER=local`) — بدون هیچ کلید API، همهٔ قابلیت‌ها (مکالمه، معلم، تحلیل خطا، برنامه‌ریزی) با موتور قوانین داخلی و محتوای اختصاصی کار می‌کنند.
+
+برای اتصال مدل زبانی، در `.env.local`:
+
+```env
+# OpenAI یا سازگار (OpenRouter, Groq, ...)
+AI_PROVIDER=openai
+OPENAI_API_KEY=sk-...
+OPENAI_MODEL=gpt-4o-mini
+# OPENAI_BASE_URL=https://api.openai.com/v1
+
+# یا Anthropic
+AI_PROVIDER=anthropic
+ANTHROPIC_API_KEY=sk-ant-...
+ANTHROPIC_MODEL=claude-3-5-haiku-latest
+```
+
+در صورت خطای ارائه‌دهندهٔ خارجی، سیستم به‌صورت خودکار به موتور محلی برمی‌گردد (fallback) تا تجربهٔ کاربر قطع نشود.
+
+---
+
+## 🧠 معماری
+
+```
+src/
+├── app/
+│   ├── (auth)/login, register        # ورود / ثبت‌نام
+│   ├── (app)/                        # لایهٔ محافظت‌شده (AppShell)
+│   │   ├── dashboard, placement, courses, lessons/[id]
+│   │   ├── vocabulary, vocabulary/review, grammar, grammar/[slug]
+│   │   ├── practice, conversation, conversation/[scenarioId], conversation/report/[id]
+│   │   ├── pronunciation, stories, stories/[id], tutor
+│   │   ├── progress, classes, profile
+│   │   ├── teacher/                  # نقش معلم/مدیر
+│   │   └── admin/                    # نقش مدیر
+│   ├── api/                          # REST API (Route Handlers)
+│   ├── page.tsx (landing), pricing/
+│   └── globals.css                   # توکن‌های طراحی، RTL، حالت تاریک
+├── components/                       # ui, app-shell, toast, theme-provider, ...
+├── content/                          # محتوای درسی: vocabulary, grammar, curriculum,
+│                                     # stories, pronunciation, placement, gamification
+├── lib/
+│   ├── db/                           # schema, migrate, seed, reset
+│   ├── learning/                     # srs (SM-2), mastery, engine, planner
+│   ├── ai/                           # provider, tutor, conversation, errors, scenarios, usage
+│   ├── audio/pronunciation.ts        # امتیازدهی تلفظ و تشخیص خطاهای فارسی‌زبان‌ها
+│   ├── auth.ts, api.ts, middleware.ts, client-api.ts, speech.ts
+│   ├── persian.ts, utils.ts, emoji.ts, client-utils.ts
+└── middleware.ts                     # محافظت مسیرها (JWT در Edge)
+tests/                                # تست‌های واحد (SRS, mastery, engine, utils, persian)
+scripts/check-content.ts              # اعتبارسنجی محتوا
+```
+
+### API — خلاصهٔ الگو
+
+- پاسخ‌ها همیشه `{ ok: true, data }` یا `{ ok: false, error }` هستند.
+- احراز هویت: کوکی JWT (`lingua_session`، HS256 با `jose`)، رمزها با `bcryptjs`. سیاست کوکی هوشمند است: روی HTTPS با `Secure + SameSite=None + Partitioned` (سازگار با iframe و پیش‌نمایش) و روی HTTP با `SameSite=Lax`. اگر مرورگر/محیط جاسازی‌شده اجازهٔ ذخیرهٔ کوکی را ندهد، پاسخ ورود یک توکن JWT هم برمی‌گرداند که در `sessionStorage` نگه داشته و به‌صورت هدر `Authorization: Bearer` ارسال می‌شود؛ گیت سمت کلاینت (`AuthGate`) نشست را با کوکی یا توکن تأیید می‌کند.
+- `withAuth(handler, { roles })` / `withPublic(handler)` + `readJson` + `enforceRateLimit`.
+- مسیرهای مدیریتی فقط با `roles: ['admin']`؛ معلم `['teacher','admin']`.
+- Rate limit درون‌حافظه‌ای: ثبت‌نام ۱۰/دقیقه، ورود ۲۰/دقیقه، معلم هوشمند ۴۰/دقیقه + سهمیهٔ روزانه، شروع مکالمه ۲۰/دقیقه، پیام مکالمه ۶۰/دقیقه، شروع تعیین سطح ۱۰/۱۰ دقیقه.
+
+### موتور یادگیری
+
+- **SRS (SM-2 سبک‌شده):** `scheduleCard`, `gradeFromAnswer`, `retentionProbability`
+- **تسلط مهارتی:** به‌روزرسانی EMA با `recordSkillEvidence(db, uid, skill, score, weight)`؛ سطح از میانگین مهارت‌ها با `scoreToLevel` (و هرگز پایین‌تر از سطح تعیین‌شده در Placement)
+- **فعالیت و XP:** `logActivity` → `{ xpAwarded, totalXp, streak, longestStreak, newAchievements, leveledUp }`
+- **برنامهٔ روزانه:** `buildDailyPlan` (درس، مرور، گرامر، مکالمه، تلفظ، آزمون روزانه، تعیین سطح) + `markPlanItemDone`
+- **دستاوردها:** ۱۹ دستاورد در `content/gamification.ts` و ارزیابی خودکار در `evaluateAchievements`
+
+### دیتابیس (SQLite)
+
+جدول‌ها: `users`, `profiles`, `user_skill_levels`, `courses`, `units`, `lessons`, `lesson_sections`, `vocabulary`, `user_vocabulary`, `grammar_topics`, `user_grammar`, `questions`, `question_attempts`, `placement_sessions`, `lesson_progress`, `conversation_sessions`, `conversation_messages`, `stories`, `story_progress`, `pronunciation_items`, `pronunciation_attempts`, `user_pronunciation`, `tutor_sessions`, `tutor_messages`, `ai_usage_log`, `activity_log`, `achievements`, `user_achievements`, `daily_plans`, `error_patterns`, `classes`, `class_members`, `assignments`, `assignment_submissions`, `plans`, `settings`, `notifications`, `audit_log`.
+
+مسیر پیش‌فرض: `.data/lingua.db` (قابل تغییر با `DATABASE_PATH`). دادهٔ دمو در `seed.ts` تعریف شده و فقط با `db:setup`/`db:seed` وارد می‌شود.
+
+### تنظیمات قابل تغییر از پنل مدیریت
+
+در جدول `settings` با کلیدهای `site`، `limits` و `features` ذخیره می‌شوند و بلافاصله اثر می‌گذارند:
+- `site.maintenanceMode` → نمایش صفحهٔ نگهداری به زبان‌آموزان/معلمان (مدیر دسترسی دارد)
+- `site.announcementFa` → نوار اعلان بالای برنامه
+- `limits.registrationOpen` → بستن/باز کردن ثبت‌نام
+- `limits.tutorDailyMessages` / `limits.conversationDailySessions` / `limits.maxActiveConversations` → سهمیه‌ها
+- `features.*` → نمایش/پنهان کردن بخش‌ها در ناوبری و صفحهٔ اصلی
+
+---
+
+## 🧪 تست و کیفیت
+
+```bash
+npm run typecheck      # بدون خطا
+npm test               # ۲۱ تست واحد: SRS، تسلط، موتور، ابزارها، فارسی
+npm run content:check  # سازگاری محتوا (۰ مشکل)
+npm run build          # بیلد production موفق
+```
+
+## 📄 مجوز و محتوا
+
+محتوای آموزشی (واژگان، گرامر، داستان‌ها، سناریوها، آزمون تعیین سطح) اختصاصی این پروژه است. تصاویر واژگان به‌صورت ایموجی/آیکون برداری رندر می‌شوند و هیچ وابستگی به سرویس تصویری خارجی وجود ندارد. تلفظ و تشخیص گفتار تنها با Web Speech API مرورگر انجام می‌شود (بدون ارسال صدا به سرور).
