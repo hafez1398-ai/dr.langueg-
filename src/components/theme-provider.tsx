@@ -16,8 +16,21 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>('light');
 
   useEffect(() => {
-    const stored = (typeof window !== 'undefined' ? localStorage.getItem('lingua-theme') : null) as Theme | null;
-    const initial: Theme = stored || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    // Storage access throws SecurityError in sandboxed iframes (opaque origin,
+    // e.g. embedded previews) — never let a theme preference crash the app.
+    let stored: Theme | null = null;
+    try {
+      stored = localStorage.getItem('lingua-theme') as Theme | null;
+    } catch {
+      /* storage blocked — fall back to system preference */
+    }
+    let prefersDark = false;
+    try {
+      prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    } catch {
+      /* matchMedia unavailable */
+    }
+    const initial: Theme = stored || (prefersDark ? 'dark' : 'light');
     setThemeState(initial);
     document.documentElement.classList.toggle('dark', initial === 'dark');
   }, []);

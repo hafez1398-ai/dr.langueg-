@@ -61,7 +61,12 @@ export default function ProfilePage() {
       .catch((e) => toastError('خطا', e instanceof Error ? e.message : ''))
       .finally(() => setLoading(false));
     const t = setTimeout(() => setVoices(listEnglishVoices()), 500);
-    const saved = typeof window !== 'undefined' ? localStorage.getItem('lingua-voice') || '' : '';
+    let saved = '';
+    try {
+      saved = (typeof window !== 'undefined' ? localStorage.getItem('lingua-voice') : null) || '';
+    } catch {
+      /* storage blocked (sandboxed iframe) — use the default voice */
+    }
     setSelectedVoice(saved);
     return () => clearTimeout(t);
   }, [toastError]);

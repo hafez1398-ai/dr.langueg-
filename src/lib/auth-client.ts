@@ -13,6 +13,31 @@
 const KEY = 'lingua_token';
 let memoryToken: string | null = null;
 
+/**
+ * Sandboxed iframes (opaque origin) throw SecurityError on sessionStorage,
+ * localStorage AND document.cookie — but `window.name` stays readable and
+ * survives same-frame navigations. It is the last-resort persistence layer.
+ */
+const NAME_PREFIX = 'lingua_token:';
+function nameGet(): string | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const v = window.name || '';
+    return v.startsWith(NAME_PREFIX) ? v.slice(NAME_PREFIX.length) || null : null;
+  } catch {
+    return null;
+  }
+}
+function nameSet(value: string | null): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (value) window.name = NAME_PREFIX + value;
+    else if ((window.name || '').startsWith(NAME_PREFIX)) window.name = '';
+  } catch {
+    /* ignore */
+  }
+}
+
 function safeGet(store: 'sessionStorage' | 'localStorage'): string | null {
   try {
     if (typeof window === 'undefined') return null;
@@ -42,7 +67,7 @@ function safeRemove(store: 'sessionStorage' | 'localStorage'): void {
 export function getAuthToken(): string | null {
   if (typeof window === 'undefined') return memoryToken;
   if (memoryToken) return memoryToken;
-  const stored = safeGet('sessionStorage') || safeGet('localStorage');
+  const stored = safeGet('sessionStorage') || safeGet('localStorage') || nameGet();
   if (stored) memoryToken = stored;
   return stored;
 }
@@ -51,12 +76,14 @@ export function setAuthToken(token: string): void {
   memoryToken = token;
   safeSet('sessionStorage', token);
   safeSet('localStorage', token);
+  nameSet(token);
 }
 
 export function clearAuthToken(): void {
   memoryToken = null;
   safeRemove('sessionStorage');
   safeRemove('localStorage');
+  nameSet(null);
 }
 
 /** Headers to merge into API requests (adds Authorization only when a token exists). */
