@@ -143,6 +143,12 @@ scripts/check-content.ts              # اعتبارسنجی محتوا
 - **برنامهٔ روزانه:** `buildDailyPlan` (درس، مرور، گرامر، مکالمه، تلفظ، آزمون روزانه، تعیین سطح) + `markPlanItemDone`
 - **دستاوردها:** ۱۹ دستاورد در `content/gamification.ts` و ارزیابی خودکار در `evaluateAchievements`
 
+### نسخهٔ مستقل (Standalone) و تمام‌صفحه
+
+- برنامه یک URL مستقیم و مستقل دارد: همان دامنهٔ عمومی خودش (در Arena/E2B: `https://<port>-<sandboxId>.e2b.app`، یا در استقرار اختصاصی: دامنهٔ شما). این آدرس در `GET /api/app-url` از روی درخواست و محیط سندباکس محاسبه می‌شود (`src/lib/app-origin.ts`) و **هرگز** از `window.location` داخل iframe پیش‌نمایش ساخته نمی‌شود (چون آن آدرس صفحهٔ میزبان است، نه برنامه).
+- لینک نسخهٔ مستقل: `<origin>/dashboard#lingua_token=…` — مسیر مستقیم داشبورد؛ توکن نشست در **fragment** URL منتقل می‌شود (به سرور/لاگ/Referer نمی‌رود) و `auth-client` آن را از نوار آدرس حذف می‌کند. برای دامنهٔ اختصاصی می‌توان `APP_PUBLIC_URL` را در `.env.local` تنظیم کرد.
+- تمام‌صفحهٔ واقعی (Fullscreen API) فقط وقتی فعال می‌شود که مرورگر اجازه دهد (`document.fullscreenEnabled`)؛ داخل قابی که `allowfullscreen` ندارد، برنامه درخواست تمام‌صفحه نمی‌فرستد و راهنمای نسخهٔ مستقل را نشان می‌دهد (راهنمای کامل در `fullscreen-provider.tsx`).
+
 ### دیتابیس (SQLite)
 
 جدول‌ها: `users`, `profiles`, `user_skill_levels`, `courses`, `units`, `lessons`, `lesson_sections`, `vocabulary`, `user_vocabulary`, `grammar_topics`, `user_grammar`, `questions`, `question_attempts`, `placement_sessions`, `lesson_progress`, `conversation_sessions`, `conversation_messages`, `stories`, `story_progress`, `pronunciation_items`, `pronunciation_attempts`, `user_pronunciation`, `tutor_sessions`, `tutor_messages`, `ai_usage_log`, `activity_log`, `achievements`, `user_achievements`, `daily_plans`, `error_patterns`, `classes`, `class_members`, `assignments`, `assignment_submissions`, `plans`, `settings`, `notifications`, `audit_log`.

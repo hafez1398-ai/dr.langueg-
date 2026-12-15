@@ -1,9 +1,10 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, ExternalLink, Maximize, Minimize, MonitorUp } from 'lucide-react';
+import { Check, Copy, ExternalLink, Loader2, Maximize, Minimize, MonitorUp } from 'lucide-react';
 import { Modal } from '@/components/ui';
 import { getAuthToken } from '@/lib/auth-client';
+import { buildStandaloneUrl, isSandboxPreviewOrigin, maskStandaloneUrl } from '@/lib/standalone-link';
 
 /**
  * Fullscreen support for the app itself.
@@ -211,36 +212,59 @@ export function FullscreenToggle({ className = '' }: { className?: string }) {
   );
 }
 
-/** Build the standalone URL: current page + session token handed off via query. */
-function buildStandaloneHref(): string {
+/**
+ * The app's own public origin, resolved by the SERVER from the request + the
+ * sandbox environment (`/api/app-url` → lib/app-origin.ts). This is the only
+ * correct source for the standalone link: `window.location` inside a preview
+ * host page belongs to the host page (the Arena workspace), not to the app —
+ * opening a URL built from it lands on the Arena home page instead of the app.
+ */
+async function fetchAppOrigin(): Promise<string | null> {
   try {
-    const u = new URL(window.location.href);
-    u.searchParams.delete('lingua_token');
-    u.hash = '';
-    const token = getAuthToken();
-    if (token) {
-      const sep = u.search ? '&' : '?';
-      return `${u.origin}${u.pathname}${u.search}${sep}lingua_token=${encodeURIComponent(token)}`;
-    }
-    return u.toString();
+    const res = await fetch('/api/app-url', { cache: 'no-store', credentials: 'omit' });
+    if (!res.ok) return null;
+    const json: { ok?: boolean; data?: { origin?: string } } = await res.json();
+    const origin = json?.ok && json.data?.origin ? String(json.data.origin) : '';
+    return /^https?:\/\/[^\s/]+$/i.test(origin) ? origin : null;
   } catch {
-    return typeof window !== 'undefined' ? window.location.href : '/';
+    return null;
   }
 }
 
 function StandaloneGuide({ open, onClose, embedded }: { open: boolean; onClose: () => void; embedded: boolean }) {
-  const [href, setHref] = useState('');
+  const [origin, setOrigin] = useState<string | null>(null);
+  const [originLoading, setOriginLoading] = useState(false);
+  const [originFailed, setOriginFailed] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [popupBlocked, setPopupBlocked] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (open) {
-      setHref(buildStandaloneHref());
-      setCopied(false);
-      setPopupBlocked(false);
-    }
+    if (!open) return;
+    let cancelled = false;
+    setCopied(false);
+    setCopyFailed(false);
+    setPopupBlocked(false);
+    setOriginLoading(true);
+    setOriginFailed(false);
+    fetchAppOrigin()
+      .then((o) => {
+        if (cancelled) return;
+        setOrigin(o);
+        setOriginFailed(!o);
+      })
+      .finally(() => {
+        if (!cancelled) setOriginLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open]);
+
+  // Requirement: the standalone URL opens the app's dashboard directly (never a host/Arena page).
+  const href = useMemo(() => buildStandaloneUrl({ origin, pathname: '/dashboard', token: getAuthToken() }), [origin]);
+  const sandboxPreview = useMemo(() => isSandboxPreviewOrigin(origin), [origin]);
 
   // Open the standalone app in a new tab. In a sandboxed preview frame without
   // `allow-popups` the browser blocks this — surface the copy-link fallback
@@ -276,23 +300,10 @@ function StandaloneGuide({ open, onClose, embedded }: { open: boolean; onClose: 
     }
   };
 
-  const masked = useMemo(() => {
-    if (!href) return '';
-    try {
-      const u = new URL(href);
-      const token = u.searchParams.get('lingua_token');
-      if (!token) return href;
-      const rest = (u.search.startsWith('?') ? u.search.slice(1) : u.search)
-        .split('&')
-        .filter((p) => !p.startsWith('lingua_token='))
-        .join('&');
-      return `${u.origin}${u.pathname}${rest ? `?${rest}` : ''}#lingua_token=••••••`;
-    } catch {
-      return href;
-    }
-  }, [href]);
+  const masked = useMemo(() => maskStandaloneUrl(href), [href]);
 
   const copy = async () => {
+    if (!href) return;
     let ok = false;
     try {
       await navigator.clipboard.writeText(href);
@@ -308,6 +319,7 @@ function StandaloneGuide({ open, onClose, embedded }: { open: boolean; onClose: 
       }
     }
     setCopied(ok);
+    setCopyFailed(!ok);
     if (ok) setTimeout(() => setCopied(false), 1800);
   };
 
@@ -322,7 +334,15 @@ function StandaloneGuide({ open, onClose, embedded }: { open: boolean; onClose: 
           <button type="button" onClick={onClose} className="btn-ghost btn-sm">
             بستن
           </button>
-          <a href={href || '#'} target="_blank" rel="noopener noreferrer" onClick={openStandalone} className="btn-primary btn-sm" data-standalone-open="">
+          <a
+            href={href || undefined}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={openStandalone}
+            aria-disabled={!href}
+            className={`btn-primary btn-sm ${href ? '' : 'pointer-events-none opacity-50'}`}
+            data-standalone-open=""
+          >
             <ExternalLink className="h-4 w-4" /> باز کردن در تب جدید
           </a>
         </>
@@ -371,37 +391,69 @@ function StandaloneGuide({ open, onClose, embedded }: { open: boolean; onClose: 
             تمام‌صفحهٔ واقعی همراه با خروج با کلید Esc در همان‌جا فعال است.
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <a href={href || '#'} target="_blank" rel="noopener noreferrer" onClick={openStandalone} className="btn-primary btn-sm" data-standalone-open="">
+            <a
+              href={href || undefined}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={openStandalone}
+              aria-disabled={!href}
+              className={`btn-primary btn-sm ${href ? '' : 'pointer-events-none opacity-50'}`}
+              data-standalone-open=""
+            >
               <ExternalLink className="h-4 w-4" /> باز کردن در تب جدید
             </a>
-            <button type="button" onClick={copy} className="btn-ghost btn-sm" data-standalone-copy="">
+            <button type="button" onClick={copy} disabled={!href} className="btn-ghost btn-sm" data-standalone-copy="">
               {copied ? <Check className="h-4 w-4 text-accent-500" /> : <Copy className="h-4 w-4" />}
               {copied ? 'کپی شد' : 'کپی لینک'}
             </button>
           </div>
-          <input
-            ref={inputRef}
-            readOnly
-            dir="ltr"
-            value={href}
-            onFocus={(e) => e.currentTarget.select()}
-            aria-label="لینک نسخهٔ مستقل"
-            data-standalone-url=""
-            className="input mt-3 text-xs ltr"
-          />
-          {popupBlocked ? (
-            <p className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs leading-5 text-amber-700 dark:text-amber-400" data-standalone-popup-blocked="">
-              مرورگر یا قاب میزبان باز کردن تب جدید را مسدود کرد. لینک را با دکمهٔ «کپی لینک» کپی کن و در تب جدید مرورگر
-              بچسبان — نسخهٔ مستقل با همان نشست باز می‌شود.
+          {originLoading ? (
+            <p className="mt-3 flex items-center gap-2 text-xs text-[var(--fg-muted)]" data-standalone-loading="">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> در حال ساخت لینک مستقیم نسخهٔ مستقل…
+            </p>
+          ) : originFailed ? (
+            <p className="mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs leading-5 text-rose-700 dark:text-rose-400" data-standalone-error="">
+              آدرس مستقیم برنامه از سرور دریافت نشد. اتصال را بررسی کن و دوباره روی دکمهٔ تمام‌صفحه بزن.
             </p>
           ) : (
-            <p className="mt-2 text-xs leading-5 text-[var(--fg-subtle)]">
-              اگر مرورگر پنجرهٔ جدید را باز نکرد، از دکمهٔ «کپی لینک» استفاده کن و آدرس را در تب جدید مرورگر بچسبان.
-            </p>
+            <>
+              <input
+                ref={inputRef}
+                readOnly
+                dir="ltr"
+                value={href}
+                onFocus={(e) => e.currentTarget.select()}
+                aria-label="لینک نسخهٔ مستقل"
+                data-standalone-url=""
+                className="input mt-3 text-xs ltr"
+              />
+              {popupBlocked ? (
+                <p className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs leading-5 text-amber-700 dark:text-amber-400" data-standalone-popup-blocked="">
+                  مرورگر یا قاب میزبان باز کردن تب جدید را مسدود کرد. لینک را با دکمهٔ «کپی لینک» کپی کن و در تب جدید مرورگر
+                  بچسبان — نسخهٔ مستقل با همان نشست باز می‌شود.
+                </p>
+              ) : copyFailed ? (
+                <p className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs leading-5 text-amber-700 dark:text-amber-400" data-standalone-copy-failed="">
+                  دسترسی به کلیپ‌بورد در این قاب ممکن نیست. متن کادر بالا را انتخاب و کپی کن، یا از دکمهٔ «باز کردن در تب
+                  جدید» استفاده کن.
+                </p>
+              ) : (
+                <p className="mt-2 text-xs leading-5 text-[var(--fg-subtle)]">
+                  اگر مرورگر پنجرهٔ جدید را باز نکرد، از دکمهٔ «کپی لینک» استفاده کن و آدرس را در تب جدید مرورگر بچسبان.
+                </p>
+              )}
+              <p className="mt-1 break-all text-[11px] text-[var(--fg-subtle)] ltr" dir="ltr" aria-hidden>
+                {masked}
+              </p>
+              {sandboxPreview ? (
+                <p className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs leading-5 text-amber-700 dark:text-amber-400" data-standalone-sandbox-preview="">
+                  این آدرس، دامنهٔ پیش‌نمایش سندباکس است (<span className="ltr">*.e2b.app</span>). اگر در مرورگر عادی ۴۰۳ دیدی، یعنی
+                  دسترسی عمومی به این سندباکس بسته است؛ در این حالت برای نسخهٔ مستقل دائمی، برنامه را روی دامنهٔ خودش اجرا کن
+                  (راهنما در README — بخش «نسخهٔ مستقل») و <span className="ltr text-[11px]">APP_PUBLIC_URL</span> را برابر همان دامنه بگذار.
+                </p>
+              ) : null}
+            </>
           )}
-          <p className="mt-1 break-all text-[11px] text-[var(--fg-subtle)] ltr" dir="ltr" aria-hidden>
-            {masked}
-          </p>
         </div>
 
         {embedded ? (
