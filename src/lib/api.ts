@@ -5,12 +5,31 @@ import { getSessionUser, type Role, type SessionUser } from '@/lib/auth';
  * API helpers: uniform JSON responses, auth guards, error handling, rate limiting.
  */
 
+/**
+ * Every API response is per-user and must never be stored by a browser cache,
+ * service worker or intermediary proxy — a cached 401 (e.g. from a visit before
+ * login) would otherwise be replayed for the same URL after a successful login,
+ * making the session look broken ("اتصال نشست برقرار نشد").
+ */
+const NO_STORE = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+  Pragma: 'no-cache',
+  Vary: 'Authorization, Cookie, X-Lingua-Token',
+} as const;
+
+function withNoStore(init?: ResponseInit): ResponseInit {
+  return {
+    ...init,
+    headers: { ...NO_STORE, ...(init?.headers || {}) },
+  };
+}
+
 export function ok<T>(data: T, init?: ResponseInit): NextResponse {
-  return NextResponse.json({ ok: true, data }, init);
+  return NextResponse.json({ ok: true, data }, withNoStore(init));
 }
 
 export function fail(message: string, status = 400, extra?: Record<string, unknown>): NextResponse {
-  return NextResponse.json({ ok: false, error: message, ...(extra ? { details: extra } : {}) }, { status });
+  return NextResponse.json({ ok: false, error: message, ...(extra ? { details: extra } : {}) }, withNoStore({ status }));
 }
 
 export class ApiError extends Error {

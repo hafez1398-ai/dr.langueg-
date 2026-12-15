@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 
 type ToastKind = 'success' | 'error' | 'info';
@@ -15,6 +16,8 @@ interface ToastCtx {
   success: (title: string, message?: string) => void;
   error: (title: string, message?: string) => void;
   info: (title: string, message?: string) => void;
+  /** Dismiss everything (e.g. when the user retries a form so stale errors don't linger). */
+  clear: () => void;
 }
 
 const Ctx = createContext<ToastCtx>({
@@ -22,12 +25,23 @@ const Ctx = createContext<ToastCtx>({
   success: () => {},
   error: () => {},
   info: () => {},
+  clear: () => {},
 });
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
 
   const remove = useCallback((id: number) => setItems((prev) => prev.filter((t) => t.id !== id)), []);
+  const clear = useCallback(() => setItems([]), []);
+
+  // An error toast belongs to the action/page that produced it. When the route
+  // changes (e.g. register success → /placement via SPA navigation), drop stale
+  // errors so an old "email already registered" can never sit next to a fresh
+  // success message on the new page (success toasts stay visible).
+  const pathname = usePathname();
+  useEffect(() => {
+    setItems((prev) => prev.filter((t) => t.kind !== 'error'));
+  }, [pathname]);
 
   const toast = useCallback(
     (kind: ToastKind, title: string, message?: string) => {
@@ -45,6 +59,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         success: (t, m) => toast('success', t, m),
         error: (t, m) => toast('error', t, m),
         info: (t, m) => toast('info', t, m),
+        clear,
       }}
     >
       {children}

@@ -1,6 +1,6 @@
 'use client';
 
-import { authHeaders, clearAuthToken } from '@/lib/auth-client';
+import { authHeaders, clearAuthToken, getAuthToken, withTokenQuery } from '@/lib/auth-client';
 
 /** Typed fetch wrapper for client components. All API responses are { ok, data | error }. */
 
@@ -12,12 +12,28 @@ export interface ApiResponse<T> {
 
 export async function apiFetch<T>(url: string, opts: RequestInit = {}): Promise<T> {
   let res: Response;
+  const init: RequestInit = {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', ...authHeaders(), ...(opts.headers || {}) },
+    credentials: 'same-origin',
+    cache: 'no-store',
+  };
   try {
-    res = await fetch(url, {
-      ...opts,
-      headers: { 'Content-Type': 'application/json', ...authHeaders(), ...(opts.headers || {}) },
-      credentials: 'same-origin',
-    });
+    res = await fetch(url, init);
+    // Some reverse proxies strip Authorization / custom headers in transit.
+    // If we hold a token but the server says 401, retry once with the token in
+    // the query string before treating the session as dead.
+    if (res.status === 401 && getAuthToken()) {
+      const qUrl = withTokenQuery(url);
+      if (qUrl !== url) {
+        try {
+          await res.body?.cancel();
+        } catch {
+          /* ignore */
+        }
+        res = await fetch(qUrl, { ...init, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+      }
+    }
   } catch {
     throw new Error('ارتباط با سرور برقرار نشد. اتصال اینترنت را بررسی کن.');
   }

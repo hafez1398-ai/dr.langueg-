@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Eye, EyeOff, UserPlus, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { Logo } from '@/components/logo';
 import { useToast } from '@/components/toast';
 import { apiGet } from '@/lib/client-api';
-import { setAuthToken, authHeaders } from '@/lib/auth-client';
+import { setAuthToken, checkSessionDetailed } from '@/lib/auth-client';
 import { TokenRedirect } from '@/components/token-redirect';
 
 const GOALS = [
@@ -27,20 +27,29 @@ const GOALS_LIST = [
 
 export default function RegisterPage() {
   const router = useRouter();
-  const { error: toastError, success } = useToast();
+  const { error: toastError, success, clear: clearToasts } = useToast();
   const [form, setForm] = useState({ name: '', email: '', password: '', goal: 'conversation', dailyGoalMinutes: 15 });
   const [show, setShow] = useState(false);
   const [closed, setClosed] = useState(false);
   useEffect(() => { apiGet<{ registrationOpen: boolean }>('/api/site-config').then((d) => setClosed(d.registrationOpen === false)).catch(() => {}); }, []);
   const [loading, setLoading] = useState(false);
+  const [emailTaken, setEmailTaken] = useState(false);
+  // Synchronous lock: `loading` state updates asynchronously, so a fast double
+  // submit (click + Enter) could fire two register calls — the first succeeds
+  // (201) and the second fails with 409 "email already registered", showing an
+  // error even though the account was just created.
+  const submittingRef = useRef(false);
 
   const pwValid = form.password.length >= 8 && /[A-Za-z]/.test(form.password) && /[0-9]/.test(form.password);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (loading) return;
+    if (submittingRef.current) return;
     if (form.name.trim().length < 2) return toastError('نام نامعتبر', 'نامت را کامل وارد کن.');
     if (!pwValid) return toastError('رمز عبور ضعیف', 'رمز باید حداقل ۸ کاراکتر و شامل حرف و عدد باشد.');
+    submittingRef.current = true;
+    clearToasts();
+    setEmailTaken(false);
     setLoading(true);
     try {
       const ctrl = new AbortController();
@@ -60,16 +69,18 @@ export default function RegisterPage() {
       let json: { ok?: boolean; error?: string; data?: { token?: string } } | null = null;
       try { json = await res.json(); } catch { json = null; }
       if (!res.ok || !json?.ok) {
+        if (res.status === 409) setEmailTaken(true);
         throw new Error(json?.error || 'ثبت‌نام ناموفق بود.');
       }
       if (json.data?.token) setAuthToken(json.data.token);
-      const hasSession = await fetch('/api/auth/me', { credentials: 'same-origin', headers: { ...authHeaders() } })
-        .then((r) => r.ok)
-        .catch(() => false);
-      if (!hasSession) {
+      const check = await checkSessionDetailed();
+      if (check.state !== 'ok') {
+        console.error('[register] session verification failed:', check);
         throw new Error('حساب ساخته شد، اما اتصال نشست برقرار نشد. لطفاً از صفحهٔ ورود وارد شو.');
       }
+      clearToasts();
       success('حسابت ساخته شد! 🎉', 'حالا بیا سطحت را مشخص کنیم.');
+      submittingRef.current = true; // keep locked until the page changes
       let storageWorks = false;
       try {
         window.sessionStorage.setItem('__lingua_probe', '1');
@@ -84,6 +95,7 @@ export default function RegisterPage() {
       const msg = err instanceof Error && err.name === 'AbortError' ? 'پاسخ سرور بیش از حد طول کشید. دوباره تلاش کن.' : (err instanceof Error ? err.message : 'خطای ناشناخته');
       toastError('ثبت‌نام ناموفق', msg);
       setLoading(false);
+      submittingRef.current = false;
     }
   };
 
@@ -115,7 +127,17 @@ export default function RegisterPage() {
             </div>
             <div>
               <label className="label" htmlFor="email">ایمیل</label>
-              <input id="email" type="email" className="input en-block" dir="ltr" placeholder="you@example.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} autoComplete="email" />
+              <input id="email" type="email" className={`input en-block ${emailTaken ? 'border-rose-400 focus:border-rose-500' : ''}`} dir="ltr" placeholder="you@example.com" value={form.email} onChange={(e) => { setForm({ ...form, email: e.target.value }); if (emailTaken) setEmailTaken(false); }} autoComplete="email" />
+              {emailTaken ? (
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/[.07] px-3 py-2 text-[11px] leading-6 text-rose-700 dark:text-rose-300">
+                  <span>
+                    این ایمیل قبلاً حساب دارد. اگر همان حساب مال توست، وارد شو — اگر نه، یک ایمیل دیگر بنویس.
+                  </span>
+                  <Link href={`/login?email=${encodeURIComponent(form.email.trim())}`} className="shrink-0 rounded-lg bg-rose-500/15 px-2.5 py-1 font-bold text-rose-700 transition hover:bg-rose-500/25 dark:text-rose-200">
+                    رفتن به صفحهٔ ورود ←
+                  </Link>
+                </div>
+              ) : null}
             </div>
             <div>
               <label className="label" htmlFor="password">رمز عبور</label>
