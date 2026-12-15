@@ -12,6 +12,7 @@ import {
 import { Logo } from '@/components/logo';
 import { Avatar } from '@/components/ui';
 import { ThemeToggle } from '@/components/theme-provider';
+import { FullscreenToggle } from '@/components/fullscreen-provider';
 import { apiGet, apiPost } from '@/lib/client-api';
 import { clearAuthToken } from '@/lib/auth-client';
 import { toPersianDigits, timeAgoFa } from '@/lib/persian';
@@ -288,6 +289,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             </div>
             <div className="flex items-center gap-1.5">
+              <FullscreenToggle />
               <ThemeToggle />
               <div className="relative">
                 <button onClick={openNotifs} className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl border bg-[var(--bg-card)] text-[var(--fg-muted)] transition hover:text-brand-500" aria-label="اعلان‌ها">

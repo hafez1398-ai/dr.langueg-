@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Check, ArrowLeft, Sparkles } from 'lucide-react';
 import { Logo } from '@/components/logo';
 import { ThemeToggle } from '@/components/theme-provider';
+import { FullscreenToggle } from '@/components/fullscreen-provider';
 import { apiGet } from '@/lib/client-api';
 import { toPersianDigits } from '@/lib/persian';
 
@@ -27,6 +28,7 @@ export default function PricingPage() {
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
           <Logo size="md" href="/" />
           <div className="flex items-center gap-2">
+            <FullscreenToggle />
             <ThemeToggle />
             <Link href="/login" className="btn-ghost btn-sm">ورود</Link>
             <Link href="/register" className="btn-primary btn-sm">شروع رایگان</Link>

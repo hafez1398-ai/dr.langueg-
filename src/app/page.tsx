@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { Logo } from '@/components/logo';
 import { ThemeToggle } from '@/components/theme-provider';
+import { FullscreenToggle } from '@/components/fullscreen-provider';
 import { TokenRedirect } from '@/components/token-redirect';
 import { SCENARIOS } from '@/lib/ai/scenarios';
 import { getDb, safeJson } from '@/lib/db';
@@ -56,6 +57,7 @@ export default async function LandingPage() {
             {showPricing ? <Link href="/pricing" className="transition hover:text-brand-600">طرح‌ها</Link> : null}
           </nav>
           <div className="flex items-center gap-2">
+            <FullscreenToggle />
             <ThemeToggle />
             <Link href="/login" className="btn-ghost btn-sm sm:px-4 sm:py-2 sm:text-sm">ورود</Link>
             <Link href="/register" className="btn-primary btn-sm sm:px-4 sm:py-2 sm:text-sm">شروع رایگان</Link>
