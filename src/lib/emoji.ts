@@ -1,0 +1,53 @@
+/** Emoji illustration fallback map — client-safe, no heavy data imports. */
+/** Emoji / illustration fallback map used by the PictureCard component in the UI. */
+export const IMAGE_EMOJI: Record<string, string> = {
+  mother: '👩', father: '👨', brother: '👦', sister: '👧', family: '👨‍👩‍👧‍👦', friend: '🤝', teacher: '🧑‍🏫',
+  student: '🧑‍🎓', doctor: '👨‍⚕️', child: '🧒', apple: '🍎', bread: '🍞', water: '💧', milk: '🥛', rice: '🍚',
+  egg: '🥚', tea: '🍵', coffee: '☕', chicken: '🍗', fruit: '🍇', breakfast: '🍳', dinner: '🍽️', restaurant: '🍴',
+  house: '🏠', door: '🚪', window: '🪟', table: '🪑', chair: '💺', book: '📖', pen: '🖊️', phone: '📱', key: '🔑',
+  car: '🚗', bag: '👜', clock: '🕰️', bed: '🛏️', kitchen: '🍳', computer: '💻', money: '💰', red: '🔴', blue: '🔵',
+  green: '🟢', yellow: '🟡', black: '⚫', white: '⚪', sun: '☀️', rain: '🌧️', tree: '🌳', flower: '🌸', cat: '🐱',
+  dog: '🐶', bird: '🐦', fish: '🐟', hand: '✋', eye: '👁️', head: '🧠', shirt: '👕', shoes: '👟', morning: '🌅',
+  night: '🌙', today: '📅', tomorrow: '⏭️', school: '🏫', city: '🏙️', street: '🛣️', park: '🏞️', hospital: '🏥',
+  shop: '🛍️', eat: '🍽️', drink: '🥤', go: '🚶', come: '👋', see: '👀', speak: '🗣️', read: '📚', write: '✍️',
+  work: '💼', live: '🏡', like: '❤️', want: '🙏', need: '❗', buy: '🛒', help: '🤲', happy: '😊', big: '🐘',
+  small: '🐭', good: '👍', new: '✨', old: '🏚️', hot: '🔥', cold: '🧊', beautiful: '🌺', easy: '🟢', hard: '🧱',
+  fast: '⚡', slow: '🐢', expensive: '💎', cheap: '🏷️', airport: '✈️', ticket: '🎫', passport: '🛂', hotel: '🏨',
+  luggage: '🧳', journey: '🗺️', map: '🗺️', train: '🚆', station: '🚉', arrive: '🛬', reservation: '📋', price: '🏷️',
+  discount: '💸', receipt: '🧾', customer: '🙋', cash: '💵', size: '📏', wear: '👗', healthy: '💪', medicine: '💊',
+  headache: '🤕', tired: '😴', sick: '🤒', exercise: '🏃', hungry: '😋', thirsty: '🥵', angry: '😠', worried: '😟',
+  excited: '🤩', bored: '😑', nervous: '😰', proud: '🏆', meeting: '👥', office: '🏢', manager: '🧑‍💼',
+  salary: '💵', interview: '🎤', experience: '🧭', skill: '🛠️', neighbor: '🏘️', apartment: '🏢', furniture: '🛋️',
+  clean: '🧼', dirty: '🧹', borrow: '🤝', lend: '🤲', invite: '💌', weekend: '🎉', holiday: '🏖️', hobby: '🎨',
+  cook: '👨‍🍳', travel: '🌍', visit: '🚪', forget: '💭', remember: '🧠', usually: '🔁', sometimes: '🔀',
+  never: '🚫', always: '♾️', achieve: '🎯', challenge: '🧗', opportunity: '🚪', responsible: '🛡️',
+  reliable: '🤝', confident: '😎', improve: '📈', encourage: '👏', recommend: '💡', suggest: '💭',
+  deadline: '⏰', schedule: '🗓️', effort: '💪', habit: '🔁', progress: '📊', success: '🏆', failure: '📉',
+  issue: '⚠️', solution: '🧩', benefit: '🎁', impact: '💥', environment: '🌱', pollution: '🏭', recycle: '♻️',
+  climate: '🌡️', energy: '⚡', technology: '🤖', device: '📱', software: '💾', research: '🔬', knowledge: '📚',
+  education: '🎓', degree: '📜', university: '🏛️', attend: '🙋', explain: '🗣️', describe: '📝', discuss: '💬',
+  realize: '💡', avoid: '🚧', afford: '💳', prefer: '⚖️', 'depend on': '🔗', 'give up': '🏳️', 'look for': '🔍',
+  'look after': '👶', 'turn on': '🔛', 'turn off': '🔴', 'find out': '🕵️', 'deal with': '🧰', grateful: '🙏',
+  disappointed: '😞', frustrated: '😤', anxious: '😥', curious: '🔎', generous: '🎁', patient: '⏳',
+  polite: '🙇', honest: '🫶', efficient: '⚙️', ambitious: '🚀', consistent: '📐', significant: '📈',
+  essential: '⭐', crucial: '🔥', flexible: '🤸', innovative: '💡', competitive: '🏁', sustainable: '🌿',
+  comprehensive: '📚', inevitable: '⏳', reluctant: '😕', sophisticated: '💎', persuade: '🗣️', negotiate: '🤝',
+  emphasize: '❗', clarify: '🔍', evaluate: '📊', analyze: '🔬', anticipate: '🔮', accomplish: '✅',
+  contribute: '🤲', demonstrate: '👀', maintain: '🔧', overcome: '🏔️', prioritize: '🥇', implement: '🛠️',
+  strategy: '♟️', perspective: '🔄', consequence: '➡️', assumption: '💭', evidence: '🔎', 'break the ice': '🧊',
+  'piece of cake': '🍰', 'once in a blue moon': '🌙', 'on the same page': '📄', 'hit the books': '📚',
+  'make up your mind': '🤔', 'get the hang of': '🎯', articulate: '🗣️', coherent: '🧵', compelling: '🎬',
+  meticulous: '🔎', pragmatic: '🧱', resilient: '🌱', versatile: '🎭', profound: '🌊', subtle: '🪶',
+  ambiguous: '❓', deteriorate: '📉', exacerbate: '🔥', mitigate: '🧊', advocate: '📢', scrutinize: '🧐',
+  streamline: '🌊', leverage: '🎚️', alleviate: '🪄', unprecedented: '🚀', candid: '🎤', diligent: '🐝',
+  eloquent: '🎙️', viable: '✅', tangible: '🤚', nuanced: '🎨', skeptical: '🤨', daunting: '⛰️', paramount: '👑',
+  'take with a grain of salt': '🧂', 'read between the lines': '📖', quintessential: '💯', ubiquitous: '🌐',
+  ephemeral: '🫧', serendipity: '🍀', juxtapose: '🖼️', obfuscate: '🌫️', unequivocal: '📌', idiosyncrasy: '🎭',
+  corroborate: '🧩', reticent: '🤐', magnanimous: '👑', scrupulous: '🔍', tenacious: '🧲', astute: '🦉',
+  tacit: '🤫', insidious: '🐍', sparkles: '✨',
+};
+
+export function emojiFor(imageKey: string | undefined, fallback = '✨'): string {
+  if (!imageKey) return fallback;
+  return IMAGE_EMOJI[imageKey] || IMAGE_EMOJI[imageKey.toLowerCase()] || fallback;
+}

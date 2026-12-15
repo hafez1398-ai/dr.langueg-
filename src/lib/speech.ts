@@ -1,0 +1,173 @@
+'use client';
+
+/**
+ * Browser speech helpers:
+ *  - speak(text, lang): Text-to-Speech via Web Speech API (no API key needed)
+ *  - createRecognizer(): SpeechRecognition wrapper for pronunciation & conversation
+ *
+ * Both degrade gracefully when the browser doesn't support them.
+ */
+
+let cachedVoices: SpeechSynthesisVoice[] = [];
+
+function loadVoices(): Promise<SpeechSynthesisVoice[]> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return resolve([]);
+    const existing = window.speechSynthesis.getVoices();
+    if (existing.length) {
+      cachedVoices = existing;
+      return resolve(existing);
+    }
+    const handler = () => {
+      cachedVoices = window.speechSynthesis.getVoices();
+      window.speechSynthesis.removeEventListener('voiceschanged', handler);
+      resolve(cachedVoices);
+    };
+    window.speechSynthesis.addEventListener('voiceschanged', handler);
+    setTimeout(() => resolve(window.speechSynthesis.getVoices()), 800);
+  });
+}
+
+export function ttsSupported(): boolean {
+  return typeof window !== 'undefined' && 'speechSynthesis' in window;
+}
+
+export async function speak(text: string, opts: { lang?: string; rate?: number; pitch?: number; voiceName?: string; onEnd?: () => void } = {}): Promise<void> {
+  if (!ttsSupported() || !text) {
+    opts.onEnd?.();
+    return;
+  }
+  const synth = window.speechSynthesis;
+  synth.cancel();
+  const voices = cachedVoices.length ? cachedVoices : await loadVoices();
+  const lang = opts.lang || 'en-US';
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = lang;
+  utter.rate = opts.rate ?? 0.95;
+  utter.pitch = opts.pitch ?? 1;
+  const preferred =
+    (opts.voiceName && voices.find((v) => v.name === opts.voiceName)) ||
+    voices.find((v) => v.lang === lang && /google|samantha|daniel|alex|zira|aria|jenny|natural/i.test(v.name)) ||
+    voices.find((v) => v.lang === lang) ||
+    voices.find((v) => v.lang.startsWith('en'));
+  if (preferred) utter.voice = preferred;
+  utter.onend = () => opts.onEnd?.();
+  utter.onerror = () => opts.onEnd?.();
+  synth.speak(utter);
+}
+
+export function stopSpeaking(): void {
+  if (ttsSupported()) window.speechSynthesis.cancel();
+}
+
+export function listEnglishVoices(): SpeechSynthesisVoice[] {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+  return window.speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en'));
+}
+
+// ───────────────────────────── Speech recognition ─────────────────────────────
+
+type SpeechRecognitionLike = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string; confidence: number }> & { isFinal: boolean }> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  onstart: (() => void) | null;
+};
+
+export function recognitionSupported(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean((window as unknown as Record<string, unknown>).SpeechRecognition || (window as unknown as Record<string, unknown>).webkitSpeechRecognition);
+}
+
+export interface Recognizer {
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+export function createRecognizer(callbacks: {
+  onInterim?: (text: string) => void;
+  onFinal: (text: string, confidence: number) => void;
+  onError?: (error: string) => void;
+  onEnd?: () => void;
+  lang?: string;
+}): Recognizer | null {
+  if (!recognitionSupported()) return null;
+  const w = window as unknown as { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike };
+  const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+  if (!Ctor) return null;
+  const rec = new Ctor();
+  rec.lang = callbacks.lang || 'en-US';
+  rec.continuous = false;
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+
+  rec.onresult = (e) => {
+    let finalText = '';
+    let interim = '';
+    let confidence = 0;
+    for (let i = 0; i < e.results.length; i++) {
+      const result = e.results[i];
+      const alt = result[0];
+      if (result.isFinal) {
+        finalText += alt.transcript;
+        confidence = alt.confidence;
+      } else {
+        interim += alt.transcript;
+      }
+    }
+    if (interim) callbacks.onInterim?.(interim);
+    if (finalText) callbacks.onFinal(finalText.trim(), confidence);
+  };
+  rec.onerror = (e) => callbacks.onError?.(e.error);
+  rec.onend = () => callbacks.onEnd?.();
+
+  return {
+    start: () => {
+      try {
+        rec.start();
+      } catch {
+        /* already started */
+      }
+    },
+    stop: () => {
+      try {
+        rec.stop();
+      } catch {
+        /* ignore */
+      }
+    },
+    abort: () => {
+      try {
+        rec.abort();
+      } catch {
+        /* ignore */
+      }
+    },
+  };
+}
+
+export function speechErrorMessage(code: string): string {
+  switch (code) {
+    case 'not-allowed':
+    case 'service-not-allowed':
+      return 'دسترسی میکروفون داده نشد. در تنظیمات مرورگر اجازهٔ میکروفون را فعال کن.';
+    case 'no-speech':
+      return 'صدایی شنیده نشد. دوباره تلاش کن و واضح‌تر صحبت کن.';
+    case 'audio-capture':
+      return 'میکروفونی پیدا نشد. اتصال میکروفون را بررسی کن.';
+    case 'network':
+      return 'سرویس تشخیص گفتار به شبکه نیاز دارد. اتصال اینترنت را بررسی کن (Chrome یا Edge توصیه می‌شود).';
+    case 'aborted':
+      return 'ضبط صدا متوقف شد.';
+    default:
+      return 'خطا در تشخیص گفتار. دوباره تلاش کن.';
+  }
+}
