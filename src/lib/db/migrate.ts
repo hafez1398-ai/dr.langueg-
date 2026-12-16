@@ -75,15 +75,10 @@ export const MIGRATIONS: Migration[] = [
   },
   {
     version: 5,
-    name: 'achievement unlock timestamp default',
+    name: 'users.token_version for admin session revocation / password reset',
     up: (db) => {
-      // user_achievements.unlocked_at is NOT NULL without a SQL default; adding
-      // one lets admin/seed flows insert rows without spelling the timestamp.
-      try {
-        db.exec(`CREATE TABLE IF NOT EXISTS _noop_check (id INTEGER)`);
-        db.exec(`DROP TABLE IF EXISTS _noop_check`);
-      } catch {
-        /* no-op */
+      if (!columnExists(db, 'users', 'token_version')) {
+        db.exec(`ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0`);
       }
     },
   },

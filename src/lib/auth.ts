@@ -31,10 +31,14 @@ export interface SessionUser {
   name: string;
   role: Role;
   level: string;
+  /** Optional token version embedded in the JWT for session revocation. */
+  tv?: number;
 }
 
 export async function createSessionToken(user: SessionUser): Promise<string> {
-  return new SignJWT({ uid: user.id, email: user.email, name: user.name, role: user.role, level: user.level })
+  const payload: Record<string, unknown> = { uid: user.id, email: user.email, name: user.name, role: user.role, level: user.level };
+  if (typeof user.tv === 'number') payload.tv = user.tv;
+  return new SignJWT(payload)
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime(`${SESSION_DAYS}d`)
@@ -51,6 +55,7 @@ export async function verifySessionToken(token: string): Promise<SessionUser | n
       name: String(payload.name || ''),
       role: (payload.role as Role) || 'student',
       level: String(payload.level || 'A1'),
+      tv: typeof payload.tv === 'number' ? payload.tv : undefined,
     };
   } catch {
     return null;
@@ -158,11 +163,18 @@ export async function getUserFromToken(token: string | null | undefined): Promis
   // Confirm the user still exists and is active
   try {
     const db = getDb();
-    const row = db.prepare(`SELECT id, email, name, role, level, status FROM users WHERE id = ?`).get(user.id) as
-      | { id: number; email: string; name: string; role: Role; level: string; status: string }
+    const row = db.prepare(`SELECT id, email, name, role, level, status, token_version FROM users WHERE id = ?`).get(user.id) as
+      | { id: number; email: string; name: string; role: Role; level: string; status: string; token_version: number | null }
       | undefined;
     if (!row || row.status !== 'active') return null;
-    return { id: row.id, email: row.email, name: row.name, role: row.role, level: row.level };
+    // Revocation check: tokens issued before a password reset / "revoke
+    // sessions" carry an older tv (or none) and are rejected. A token without
+    // a tv claim was issued before revocation existed and is accepted only
+    // while the account has never been revoked (token_version === 0).
+    const currentTv = Number(row.token_version || 0);
+    const tokenTv = typeof user.tv === 'number' ? user.tv : 0;
+    if (tokenTv !== currentTv) return null;
+    return { id: row.id, email: row.email, name: row.name, role: row.role, level: row.level, tv: currentTv };
   } catch (err) {
     // Never fail silently here: a DB hiccup would otherwise look like an invalid session.
     console.error('[auth] session lookup failed:', err);
