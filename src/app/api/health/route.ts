@@ -40,8 +40,14 @@ export const GET = async () => {
     /* settings unreadable → report defaults */
   }
   const cfg = publicAiConfig();
+  // Configuration warnings (booleans only — never the values themselves).
+  const warnings: string[] = [];
+  if (!process.env.AUTH_SECRET) warnings.push('auth_secret_default');
+  if (!dbOk) warnings.push('database_unavailable');
+  if (cfg.provider !== 'local' && !cfg.configured) warnings.push('ai_provider_unconfigured');
   return ok({
     status: dbOk ? 'healthy' : 'degraded',
+    warnings,
     time: new Date().toISOString(),
     version: process.env.npm_package_version || null,
     uptimeSec: Math.round(process.uptime()),

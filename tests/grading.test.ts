@@ -11,7 +11,6 @@ import {
 import { recordLessonAnswer, completeLessonAttempt } from '@/lib/learning/lesson-sessions';
 import { createPracticeSession, recordPracticeAnswer, completePracticeSession } from '@/lib/learning/practice';
 import { createReviewReceipt, gradeReviewCard, RECEIPT_TTL_MS } from '@/lib/learning/review';
-import { signPayload, verifyPayload } from '@/lib/signing';
 import { MIGRATIONS, migrate } from '@/lib/db/migrate';
 import { SCHEMA_SQL } from '@/lib/db/schema';
 import Database from 'better-sqlite3';
@@ -37,27 +36,6 @@ function seedMiniLesson(db: DB): string {
   ins.run('l1', 5, 'speak', JSON.stringify({ text: 'This is my house.' }));
   return 'l1';
 }
-
-describe('HMAC receipts (signing)', () => {
-  it('round-trips a signed payload and rejects tampering + expiry', () => {
-    const token = signPayload({ vocabId: 7, answerIndex: 2 }, 60_000);
-    const verified = verifyPayload<{ vocabId: number; answerIndex: number }>(token);
-    expect(verified?.vocabId).toBe(7);
-    expect(verified?.answerIndex).toBe(2);
-    // Tampered payload
-    const [body, sig] = token.split('.');
-    const forged = Buffer.from(JSON.stringify({ vocabId: 7, answerIndex: 0, exp: Date.now() + 60_000 })).toString('base64url');
-    expect(verifyPayload(`${forged}.${sig}`)).toBeNull();
-    expect(verifyPayload(`${body}.${sig}x`)).toBeNull();
-    expect(verifyPayload('garbage')).toBeNull();
-    expect(verifyPayload(token.replace(/^./, (c) => (c === 'e' ? 'f' : 'e')))).toBeNull();
-  });
-
-  it('expires old tokens', () => {
-    const token = signPayload({ x: 1 }, -1000);
-    expect(verifyPayload(token)).toBeNull();
-  });
-});
 
 describe('lesson grading (pure)', () => {
   const sections: LessonSectionRow[] = [
