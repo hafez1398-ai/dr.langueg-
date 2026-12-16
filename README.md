@@ -69,6 +69,8 @@ npm run dev                    # http://localhost:3000
 | `npm run db:setup` | ریست + seed |
 | `npm run db:reset` | فقط ریست |
 | `npm run content:check` | اعتبارسنجی سازگاری محتوای درسی (واژگان درس‌ها، پاسخ‌ها، ...) |
+| `npx tsx scripts/sync-levels.ts [--apply]` | همگام‌سازی سطح همهٔ کاربران با سطح اثبات‌شده از تمرین (پیش‌فرض dry-run) |
+| `npx tsx scripts/reset-level.ts <email\|id> [--apply]` | بازنشانی «شروع از صفر» یک زبان‌آموز به A1 (پیش‌فرض dry-run؛ همان کار `POST /api/level/reset`) |
 
 ---
 
@@ -133,13 +135,14 @@ scripts/check-content.ts              # اعتبارسنجی محتوا
 - احراز هویت: کوکی JWT (`lingua_session`، HS256 با `jose`)، رمزها با `bcryptjs`. سیاست کوکی هوشمند است: روی HTTPS با `Secure + SameSite=None + Partitioned` (سازگار با iframe و پیش‌نمایش) و روی HTTP با `SameSite=Lax`. اگر مرورگر/محیط جاسازی‌شده اجازهٔ ذخیرهٔ کوکی را ندهد، پاسخ ورود یک توکن JWT هم برمی‌گرداند که در `sessionStorage` (و در صورت مسدود بودن، `localStorage` و `window.name`) نگه داشته می‌شود. توکن در سه حامل فرستاده/پذیرفته می‌شود: هدر `Authorization: Bearer`، هدر `X-Lingua-Token` و در آخرین مرحله پارامتر `?lingua_token=` — تا حتی اگر پروکسی هدرها را حذف کند نشست برقرار بماند. گیت سمت کلاینت (`AuthGate`) نشست را با کوکی یا توکن تأیید می‌کند. همهٔ پاسخ‌های `/api` با `Cache-Control: no-store` برمی‌گردند و HTML با `no-cache` تا هیچ کش واسطه‌ای یک ۴۰۱ قدیمی را بعد از ورود تکرار نکند. CORS برای API توکن‌محور (`Access-Control-Allow-Origin: *` بدون Allow-Credentials) فعال است تا پیش‌نمایش‌های جاسازی‌شده با مبدأ مبهم هم بتوانند درخواست بزنند.
 - `withAuth(handler, { roles })` / `withPublic(handler)` + `readJson` + `enforceRateLimit`.
 - مسیرهای مدیریتی فقط با `roles: ['admin']`؛ معلم `['teacher','admin']`.
-- Rate limit درون‌حافظه‌ای: ثبت‌نام ۱۰/دقیقه، ورود ۲۰/دقیقه، معلم هوشمند ۴۰/دقیقه + سهمیهٔ روزانه، شروع مکالمه ۲۰/دقیقه، پیام مکالمه ۶۰/دقیقه، شروع تعیین سطح ۱۰/۱۰ دقیقه.
+- Rate limit درون‌حافظه‌ای: ثبت‌نام ۱۰/دقیقه، ورود ۲۰/دقیقه، معلم هوشمند ۴۰/دقیقه + سهمیهٔ روزانه، شروع مکالمه ۲۰/دقیقه، پیام مکالمه ۶۰/دقیقه، شروع تعیین سطح ۱۰/۱۰ دقیقه، بازنشانی سطح ۵/۱۰ دقیقه.
 
 ### موتور یادگیری
 
 - **SRS (SM-2 سبک‌شده):** `scheduleCard`, `gradeFromAnswer`, `retentionProbability`
 - **تسلط مهارتی:** به‌روزرسانی EMA با `recordSkillEvidence(db, uid, skill, score, weight)`؛ `scoreToLevel` فقط سطح هر مهارت را نشان می‌دهد
 - **سطح مبتنی بر شواهد (Proof-based):** `src/lib/learning/level.ts` — سطح فقط وقتی بالا می‌رود که همهٔ این پنج شرط با تمرین واقعی کامل شوند: (۱) هر شش مهارت بالای آستانهٔ آمادگی، (۲) امتیاز شواهد کافی (پاسخ تمرین ۱، مرور واژه ۱، تلفظ ۱، هر نوبت مکالمه ۲، هر درس ۱۰، هر داستان ۴)، (۳) حداقل تعداد روز فعال، (۴) بخشی از درس‌های سطح فعلی، (۵) دقت پاسخ‌های اخیر. نرخ‌های لازم در `PROMOTION_RULES` است. مهارت‌های بی‌تمرین با نیمه‌عمر ۹۰ روز افت می‌کنند و اگر سطح دیگر پشتوانه نداشته باشد، به سطح پایه (نتیجهٔ آزمون تعیین سطح) برمی‌گردد. `assessLevel` / `syncUserLevel` و APIهای داشبورد، پیشرفت و me همگام‌اند.
+- **شروع از صفر (بازنشانی سطح):** `resetLearnerLevel` + `POST /api/level/reset` + کارت «شروع از صفر» در `/profile` + `scripts/reset-level.ts` (dry-run پیش‌فرض، `--apply` برای اعمال). سطح و کف تعیین سطح (`placement_level`) هر دو A1 می‌شوند، تسلط مهارت‌ها صفر می‌شود و لحظهٔ بازنشانی در `profiles.settings_json.levelReset` (همراه با شمارندهٔ مرور واژگان در آن لحظه) ثبت می‌شود؛ از آن به بعد فقط شواهد جدید در اثبات سطح حساب می‌شوند و سطح تا تمرین واقعی جدید روی A1 می‌ماند (ورود/خروج یا بارگذاری دوبارهٔ برنامه سطح را جلو نمی‌برد). سابقهٔ XP، نشان‌ها و فعالیت‌ها دست‌نخورده می‌ماند. آزمون تعیین سطح تازه یا تغییر دستی سطح توسط مدیر، دروازهٔ بازنشانی را پاک می‌کند.
 - **فعالیت و XP:** `logActivity` → `{ xpAwarded, totalXp, streak, longestStreak, newAchievements, leveledUp, levelDown, level }`
 - **برنامهٔ روزانه:** `buildDailyPlan` (درس، مرور، گرامر، مکالمه، تلفظ، آزمون روزانه، تعیین سطح) + `markPlanItemDone`
 - **دستاوردها:** ۱۹ دستاورد در `content/gamification.ts` و ارزیابی خودکار در `evaluateAchievements`
@@ -179,7 +182,7 @@ scripts/check-content.ts              # اعتبارسنجی محتوا
 
 ```bash
 npm run typecheck      # بدون خطا
-npm test               # ۲۱ تست واحد: SRS، تسلط، موتور، ابزارها، فارسی
+npm test               # ۷۳ تست واحد: SRS، تسلط، موتور سطح، بازنشانی سطح، ابزارها، برند، مستقل، فارسی
 npm run content:check  # سازگاری محتوا (۰ مشکل)
 npm run build          # بیلد production موفق
 ```

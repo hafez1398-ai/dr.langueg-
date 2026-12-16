@@ -103,6 +103,20 @@ export const POST = withAuth(async ({ user, req }) => {
   // Update the learner profile: level, placement level, skill baselines
   db.prepare(`UPDATE users SET level = ?, placement_level = ?, updated_at = ? WHERE id = ?`).run(result.level, result.level, now, user.id);
   db.prepare(`UPDATE profiles SET onboarding_completed = 1, updated_at = ? WHERE user_id = ?`).run(now, user.id);
+  // A fresh placement test is an explicit re-measurement: drop any earlier
+  // "start from zero" gate so the new result becomes the new baseline.
+  try {
+    const prof = db.prepare(`SELECT settings_json FROM profiles WHERE user_id = ?`).get(user.id) as { settings_json: string | null } | undefined;
+    if (prof) {
+      const settings = JSON.parse(String(prof.settings_json || '{}')) as Record<string, unknown>;
+      if (settings && typeof settings === 'object' && 'levelReset' in settings) {
+        delete settings.levelReset;
+        db.prepare(`UPDATE profiles SET settings_json = ?, updated_at = ? WHERE user_id = ?`).run(JSON.stringify(settings), now, user.id);
+      }
+    }
+  } catch {
+    /* reset metadata is best-effort here — never block the placement result */
+  }
   ensureSkillRows(db, user.id);
   for (const [skill, hits] of Object.entries(perSkillHits)) {
     const avg = hits.reduce((s, h) => s + h.score, 0) / Math.max(1, hits.length);

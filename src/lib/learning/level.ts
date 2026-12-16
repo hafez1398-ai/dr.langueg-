@@ -1,4 +1,4 @@
-import type { DB } from '@/lib/db';
+import { safeJson, type DB } from '@/lib/db';
 import { CEFR_LEVELS, SKILLS, levelIndex, nextLevel as nextCefr, type Cefr } from '@/lib/utils';
 import { evaluateReadiness, scoreToLevel, READINESS_THRESHOLDS } from './mastery';
 
@@ -52,6 +52,9 @@ export const PROMOTION_RULES: Record<Cefr, PromotionRule | null> = {
 /** Half-life (days) of an unexercised skill's mastery score. */
 export const SKILL_DECAY_HALF_LIFE_DAYS = 90;
 
+/** Level a "start from zero" reset lands on. */
+export const RESET_TARGET_LEVEL: Cefr = 'A1';
+
 /** Points awarded per finished evidence unit (kept explicit for transparency). */
 export const EVIDENCE_WEIGHTS = {
   questionAttempt: 1,
@@ -98,6 +101,8 @@ export interface LevelAssessment {
   baselineLevel: Cefr;
   /** Level justified by actual proof right now. */
   proposedLevel: Cefr;
+  /** When the learner asked for a clean "start from zero" reset (ISO), else null. */
+  resetAt: string | null;
   direction: LevelDirection;
   nextLevel: Cefr | null;
   readyForNext: boolean;
@@ -137,6 +142,35 @@ function num(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+/**
+ * "Start from zero" reset record
+ * ──────────────────────────────
+ * When a learner resets their level, the moment of the reset is stored in
+ * `profiles.settings_json.levelReset` together with the vocabulary review
+ * counter total at that instant (vocabulary review counts live as cumulative
+ * counters on each card, so the snapshot lets us count only *new* reviews).
+ *
+ * Every proof query then ignores older evidence: only work done AFTER the
+ * reset counts toward levels again — the learner truly starts again at A1.
+ * Historical rows (activity log, XP, badges, old lesson/practice rows) are kept
+ * untouched, they simply stop being evidence for the level.
+ */
+export interface LevelResetInfo {
+  at: string;
+  vocabReviewBase: number;
+}
+
+export function getLevelReset(db: DB, userId: number): LevelResetInfo | null {
+  const row = db.prepare(`SELECT settings_json FROM profiles WHERE user_id = ?`).get(userId) as
+    | { settings_json: string | null }
+    | undefined;
+  if (!row) return null;
+  const settings = safeJson<{ levelReset?: Partial<LevelResetInfo> }>(String(row.settings_json || '{}'), {});
+  const lr = settings?.levelReset;
+  if (!lr || typeof lr.at !== 'string' || !Number.isFinite(new Date(lr.at).getTime())) return null;
+  return { at: lr.at, vocabReviewBase: Number.isFinite(Number(lr.vocabReviewBase)) ? Number(lr.vocabReviewBase) : 0 };
+}
+
 /** Raw mastery scores for the six core skills (missing rows count as 0). */
 function readSkills(db: DB, userId: number): Map<string, number> {
   const rows = db.prepare(`SELECT skill, score FROM user_skill_levels WHERE user_id = ?`).all(userId) as Array<{ skill: string; score: number }>;
@@ -146,41 +180,54 @@ function readSkills(db: DB, userId: number): Map<string, number> {
   return map;
 }
 
-/** Timestamp of the last piece of evidence recorded for each skill. */
-function lastEvidenceBySkill(db: DB, userId: number): Record<string, string | null> {
+/**
+ * Timestamp of the last piece of evidence recorded for each skill. When a
+ * "start from zero" reset exists, only evidence from *after* the reset counts.
+ */
+function lastEvidenceBySkill(db: DB, userId: number, since: string | null): Record<string, string | null> {
   const one = (sql: string, ...params: unknown[]): string | null => {
     const row = db.prepare(sql).get(...params) as { t: string | null } | undefined;
     return row?.t ?? null;
   };
-  const qBySkill = (skill: string) =>
-    one(
+  const after = (col: string): { sql: string; params: unknown[] } =>
+    since ? { sql: ` AND ${col} >= ?`, params: [since] } : { sql: '', params: [] };
+  const qBySkill = (skill: string) => {
+    const a = after('qa.created_at');
+    return one(
       `SELECT MAX(qa.created_at) t FROM question_attempts qa JOIN questions q ON q.id = qa.question_id
-       WHERE qa.user_id = ? AND q.skill = ?`,
-      userId, skill,
+       WHERE qa.user_id = ? AND q.skill = ?${a.sql}`,
+      userId, skill, ...a.params,
     );
+  };
+  const lessonAfter = after('lp.completed_at');
   const lessonLatest = one(
-    `SELECT MAX(lp.completed_at) t FROM lesson_progress lp WHERE lp.user_id = ? AND lp.status = 'completed'`,
-    userId,
+    `SELECT MAX(lp.completed_at) t FROM lesson_progress lp WHERE lp.user_id = ? AND lp.status = 'completed'${lessonAfter.sql}`,
+    userId, ...lessonAfter.params,
   );
+  const vocabAfter = after('last_reviewed_at');
+  const grammarAfter = after('last_practiced_at');
+  const convAfter = after('ended_at');
+  const pronAfter = after('created_at');
+  const storyAfter = after('completed_at');
   return {
     vocab: latestIso(
-      one(`SELECT MAX(last_reviewed_at) t FROM user_vocabulary WHERE user_id = ?`, userId),
+      one(`SELECT MAX(last_reviewed_at) t FROM user_vocabulary WHERE user_id = ?${vocabAfter.sql}`, userId, ...vocabAfter.params),
       qBySkill('vocab'),
     ),
     grammar: latestIso(
-      one(`SELECT MAX(last_practiced_at) t FROM user_grammar WHERE user_id = ?`, userId),
+      one(`SELECT MAX(last_practiced_at) t FROM user_grammar WHERE user_id = ?${grammarAfter.sql}`, userId, ...grammarAfter.params),
       qBySkill('grammar'),
     ),
     listening: latestIso(qBySkill('listening'), lessonLatest),
     speaking: latestIso(
-      one(`SELECT MAX(ended_at) t FROM conversation_sessions WHERE user_id = ?`, userId),
-      one(`SELECT MAX(created_at) t FROM pronunciation_attempts WHERE user_id = ?`, userId),
+      one(`SELECT MAX(ended_at) t FROM conversation_sessions WHERE user_id = ?${convAfter.sql}`, userId, ...convAfter.params),
+      one(`SELECT MAX(created_at) t FROM pronunciation_attempts WHERE user_id = ?${pronAfter.sql}`, userId, ...pronAfter.params),
     ),
     reading: latestIso(
-      one(`SELECT MAX(completed_at) t FROM story_progress WHERE user_id = ?`, userId),
+      one(`SELECT MAX(completed_at) t FROM story_progress WHERE user_id = ?${storyAfter.sql}`, userId, ...storyAfter.params),
       qBySkill('reading'),
     ),
-    pronunciation: one(`SELECT MAX(created_at) t FROM pronunciation_attempts WHERE user_id = ?`, userId),
+    pronunciation: one(`SELECT MAX(created_at) t FROM pronunciation_attempts WHERE user_id = ?${pronAfter.sql}`, userId, ...pronAfter.params),
   };
 }
 
@@ -200,7 +247,7 @@ interface LessonsInfo {
   completed: Map<string, number>;
 }
 
-function readLessons(db: DB, userId: number): LessonsInfo {
+function readLessons(db: DB, userId: number, since: string | null = null): LessonsInfo {
   const totals = new Map<string, number>();
   const completed = new Map<string, number>();
   const totalRows = db.prepare(`SELECT cefr, COUNT(*) c FROM lessons WHERE is_published = 1 GROUP BY cefr`).all() as Array<{ cefr: string; c: number }>;
@@ -208,9 +255,9 @@ function readLessons(db: DB, userId: number): LessonsInfo {
   const doneRows = db
     .prepare(
       `SELECT l.cefr, COUNT(*) c FROM lesson_progress lp JOIN lessons l ON l.id = lp.lesson_id
-       WHERE lp.user_id = ? AND lp.status = 'completed' AND l.is_published = 1 GROUP BY l.cefr`,
+       WHERE lp.user_id = ? AND lp.status = 'completed' AND l.is_published = 1${since ? ' AND lp.completed_at >= ?' : ''} GROUP BY l.cefr`,
     )
-    .all(userId) as Array<{ cefr: string; c: number }>;
+    .all(...(since ? [userId, since] : [userId])) as Array<{ cefr: string; c: number }>;
   for (const r of doneRows) completed.set(r.cefr, num(r.c));
   return { totals, completed };
 }
@@ -221,19 +268,61 @@ export function lessonsRequiredFor(totalAtLevel: number): number {
   return Math.min(6, Math.max(2, Math.ceil(totalAtLevel * 0.4)));
 }
 
-export function collectEvidence(db: DB, userId: number): LevelEvidence {
+export function collectEvidence(db: DB, userId: number, reset: LevelResetInfo | null = null): LevelEvidence {
   const one = <T>(sql: string, ...params: unknown[]): T => db.prepare(sql).get(...params) as T;
-  const qAttempts = num(one<{ c: number }>(`SELECT COUNT(*) c FROM question_attempts WHERE user_id = ? AND context != 'placement'`, userId).c);
-  const vocabReviews = num(one<{ c: number }>(`SELECT COALESCE(SUM(correct_count + wrong_count), 0) c FROM user_vocabulary WHERE user_id = ?`, userId).c);
-  const pronAttempts = num(one<{ c: number }>(`SELECT COUNT(*) c FROM pronunciation_attempts WHERE user_id = ?`, userId).c);
-  const convTurns = num(one<{ c: number }>(`SELECT COUNT(*) c FROM conversation_messages cm JOIN conversation_sessions cs ON cs.id = cm.session_id WHERE cs.user_id = ? AND cm.role = 'user'`, userId).c);
-  const lessonsCompleted = num(one<{ c: number }>(`SELECT COUNT(*) c FROM lesson_progress WHERE user_id = ? AND status = 'completed'`, userId).c);
-  const storiesCompleted = num(one<{ c: number }>(`SELECT COUNT(*) c FROM story_progress WHERE user_id = ? AND status = 'completed'`, userId).c);
-  const activeDays = num(one<{ c: number }>(`SELECT COUNT(DISTINCT day) c FROM activity_log WHERE user_id = ?`, userId).c);
-  const lastActivity = one<{ t: string | null }>(`SELECT MAX(created_at) t FROM activity_log WHERE user_id = ?`, userId).t;
+  const since = reset?.at ?? null;
+  const after = (col: string): { sql: string; params: unknown[] } =>
+    since ? { sql: ` AND ${col} >= ?`, params: [since] } : { sql: '', params: [] };
+  const qaAfter = after('created_at');
+  const qAttempts = num(
+    one<{ c: number }>(
+      `SELECT COUNT(*) c FROM question_attempts WHERE user_id = ? AND context != 'placement'${qaAfter.sql}`,
+      userId, ...qaAfter.params,
+    ).c,
+  );
+  // Vocabulary review counts are cumulative on each card: subtract the snapshot
+  // taken at reset time so only reviews done *after* the reset count.
+  const vocabTotal = num(one<{ c: number }>(`SELECT COALESCE(SUM(correct_count + wrong_count), 0) c FROM user_vocabulary WHERE user_id = ?`, userId).c);
+  const vocabReviews = reset ? Math.max(0, vocabTotal - reset.vocabReviewBase) : vocabTotal;
+  const pronAfter = after('created_at');
+  const pronAttempts = num(
+    one<{ c: number }>(`SELECT COUNT(*) c FROM pronunciation_attempts WHERE user_id = ?${pronAfter.sql}`, userId, ...pronAfter.params).c,
+  );
+  const convAfter = after('cm.created_at');
+  const convTurns = num(
+    one<{ c: number }>(
+      `SELECT COUNT(*) c FROM conversation_messages cm JOIN conversation_sessions cs ON cs.id = cm.session_id
+       WHERE cs.user_id = ? AND cm.role = 'user'${convAfter.sql}`,
+      userId, ...convAfter.params,
+    ).c,
+  );
+  const lessonAfter = after('completed_at');
+  const lessonsCompleted = num(
+    one<{ c: number }>(
+      `SELECT COUNT(*) c FROM lesson_progress WHERE user_id = ? AND status = 'completed'${lessonAfter.sql}`,
+      userId, ...lessonAfter.params,
+    ).c,
+  );
+  const storyAfter = after('completed_at');
+  const storiesCompleted = num(
+    one<{ c: number }>(
+      `SELECT COUNT(*) c FROM story_progress WHERE user_id = ? AND status = 'completed'${storyAfter.sql}`,
+      userId, ...storyAfter.params,
+    ).c,
+  );
+  const actAfter = after('created_at');
+  const activeDays = num(
+    one<{ c: number }>(`SELECT COUNT(DISTINCT day) c FROM activity_log WHERE user_id = ?${actAfter.sql}`, userId, ...actAfter.params).c,
+  );
+  const lastActivity = one<{ t: string | null }>(
+    `SELECT MAX(created_at) t FROM activity_log WHERE user_id = ?${actAfter.sql}`,
+    userId, ...actAfter.params,
+  ).t;
   const recentRows = db
-    .prepare(`SELECT correct FROM question_attempts WHERE user_id = ? AND context != 'placement' ORDER BY id DESC LIMIT 40`)
-    .all(userId) as Array<{ correct: number }>;
+    .prepare(
+      `SELECT correct FROM question_attempts WHERE user_id = ? AND context != 'placement'${qaAfter.sql} ORDER BY id DESC LIMIT 40`,
+    )
+    .all(userId, ...qaAfter.params) as Array<{ correct: number }>;
   const sample = recentRows.length;
   const correctRecent = recentRows.reduce((s, r) => s + (num(r.correct) ? 1 : 0), 0);
   const recentAccuracy = sample ? Math.round((correctRecent / sample) * 100) : 0;
@@ -345,15 +434,21 @@ export function assessLevel(db: DB, userId: number): LevelAssessment {
     | { level: string; placement_level: string | null }
     | undefined;
   const currentLevel = asCefr(user?.level);
+  const reset = getLevelReset(db, userId);
+  // The placement result is the floor. A "start from zero" reset rewrites the
+  // placement floor together with the level, so the baseline stays truthful.
   const baselineLevel = asCefr(user?.placement_level ?? 'A1');
 
   const rawSkills = readSkills(db, userId);
-  const lastBySkill = lastEvidenceBySkill(db, userId);
+  const lastBySkill = lastEvidenceBySkill(db, userId, reset?.at ?? null);
   const nowMs = Date.now();
 
   const skillViews: LevelSkillView[] = CORE_SKILLS.map((skill) => {
     const raw = rawSkills.get(skill) ?? 0;
     const lastEvidenceAt = lastBySkill[skill] ?? null;
+    // After a reset the raw scores were zeroed with it, so any mastery visible
+    // now was earned from new work; the timestamp only drives decay and is
+    // itself restricted to post-reset evidence (see lastEvidenceBySkill).
     return { skill, raw, effective: decaySkillScore(raw, lastEvidenceAt, nowMs), lastEvidenceAt };
   });
   const effectiveLevels = skillViews.map((s) => ({ skill: s.skill, score: s.effective, level: scoreToLevel(s.effective) }));
@@ -365,8 +460,8 @@ export function assessLevel(db: DB, userId: number): LevelAssessment {
     return (view?.effective ?? 0) >= (READINESS_THRESHOLDS[skill] ?? 60);
   }).length;
 
-  const evidence = collectEvidence(db, userId);
-  const lessons = readLessons(db, userId);
+  const evidence = collectEvidence(db, userId, reset);
+  const lessons = readLessons(db, userId, reset?.at ?? null);
 
   // Walk up from the placement baseline: each step needs full proof at that level.
   let idx = levelIndex(baselineLevel);
@@ -385,6 +480,7 @@ export function assessLevel(db: DB, userId: number): LevelAssessment {
     currentLevel,
     baselineLevel,
     proposedLevel,
+    resetAt: reset?.at ?? null,
     direction,
     nextLevel: next,
     readyForNext: direction === 'up',
@@ -443,4 +539,78 @@ export function syncUserLevel(db: DB, userId: number): SyncLevelResult {
 
   const after = assessLevel(db, userId);
   return { level: target, previous: current, changed: true, direction, assessment: after };
+}
+
+export interface LevelResetResult {
+  level: Cefr;
+  previousLevel: Cefr;
+  previousBaseline: Cefr;
+  resetAt: string;
+  vocabReviewBase: number;
+}
+
+/**
+ * "Start from zero": put the learner back at A1 with clean mastery.
+ *
+ * - `users.level` and the placement floor (`placement_level`) both become A1 so
+ *   the proof engine can not push the old measured level back on the next app
+ *   load (that was the "level moves one step by itself" bug).
+ * - Skill mastery scores are zeroed so progress starts fresh.
+ * - The reset moment (and the cumulative vocabulary review counter at that
+ *   moment) is stored in `profiles.settings_json.levelReset`; every proof query
+ *   in this module ignores evidence older than that, so only real work done
+ *   from now on can raise the level again.
+ * - History is kept: activity log, XP, badges, vocabulary cards, lesson and
+ *   conversation records stay in place — they just stop counting as level proof.
+ */
+export function resetLearnerLevel(db: DB, userId: number): LevelResetResult {
+  const user = db.prepare(`SELECT level, placement_level FROM users WHERE id = ?`).get(userId) as
+    | { level: string; placement_level: string | null }
+    | undefined;
+  if (!user) throw new Error('کاربر پیدا نشد.');
+  const previousLevel = asCefr(user.level);
+  const previousBaseline = asCefr(user.placement_level ?? 'A1');
+  const now = new Date().toISOString();
+  const vocabReviewBase = num(
+    (db.prepare(`SELECT COALESCE(SUM(correct_count + wrong_count), 0) c FROM user_vocabulary WHERE user_id = ?`).get(userId) as { c: number }).c,
+  );
+
+  const tx = db.transaction(() => {
+    const profile = db.prepare(`SELECT settings_json FROM profiles WHERE user_id = ?`).get(userId) as
+      | { settings_json: string | null }
+      | undefined;
+    const settings = safeJson<Record<string, unknown>>(String(profile?.settings_json || '{}'), {});
+    settings.levelReset = { at: now, vocabReviewBase };
+    if (profile) {
+      db.prepare(`UPDATE profiles SET settings_json = ?, updated_at = ? WHERE user_id = ?`).run(JSON.stringify(settings), now, userId);
+    } else {
+      db.prepare(`INSERT INTO profiles (user_id, settings_json, updated_at) VALUES (?, ?, ?)`).run(userId, JSON.stringify(settings), now);
+    }
+
+    db.prepare(`UPDATE users SET level = 'A1', placement_level = 'A1', updated_at = ? WHERE id = ?`).run(now, userId);
+
+    // Today's cached plan was built for the old level — drop its items so the
+    // next dashboard load rebuilds it from A1 (course lesson, review queue…).
+    const today = now.slice(0, 10);
+    db.prepare(`UPDATE daily_plans SET items_json = '[]', completed_json = '[]', generated_at = ? WHERE user_id = ? AND day = ?`).run(now, userId, today);
+
+    const insertSkill = db.prepare(
+      `INSERT OR IGNORE INTO user_skill_levels (user_id, skill, score, level, updated_at) VALUES (?, ?, 0, 'A1', ?)`,
+    );
+    for (const s of CORE_SKILLS) insertSkill.run(userId, s, now);
+    db.prepare(`UPDATE user_skill_levels SET score = 0, level = 'A1', updated_at = ? WHERE user_id = ?`).run(now, userId);
+
+    try {
+      db.prepare(`INSERT INTO notifications (user_id, title_fa, body_fa, kind) VALUES (?, ?, ?, 'level')`).run(
+        userId,
+        'سطح تو به A1 بازنشانی شد — شروع از صفر 🌱',
+        'از این لحظه فقط تمرین واقعی جدیدت شواهد سطح حساب می‌شود. سابقهٔ فعالیت و امتیازهایت محفوظ است، اما برای ارتقا از صفر شروع می‌کنی.',
+      );
+    } catch {
+      /* notification failure must never block the reset */
+    }
+  });
+  tx();
+
+  return { level: RESET_TARGET_LEVEL, previousLevel, previousBaseline, resetAt: now, vocabReviewBase };
 }

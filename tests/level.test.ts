@@ -9,6 +9,8 @@ import {
   lessonsRequiredFor,
   PROMOTION_RULES,
   SKILL_DECAY_HALF_LIFE_DAYS,
+  resetLearnerLevel,
+  getLevelReset,
 } from '@/lib/learning/level';
 
 function makeUser(db: DB, opts: { level?: string; placement?: string | null } = {}): number {
@@ -273,5 +275,122 @@ describe('proof-based level engine', () => {
     expect(lessonsRequiredFor(9)).toBe(4);
     expect(lessonsRequiredFor(7)).toBe(3);
     expect(lessonsRequiredFor(3)).toBe(2);
+  });
+});
+
+describe('start from zero (level reset)', () => {
+  let db: DB;
+  beforeEach(() => {
+    db = createMemoryDb();
+  });
+
+  /** Reproduce the live situation: placement A2, skills, evidence, history. */
+  function seededA2User(d: DB): number {
+    const uid = makeUser(d, { level: 'A2', placement: 'A2' });
+    const lessons = addLessons(d, 'A1', 10);
+    setSkills(d, uid, 45);
+    setSkills(d, uid, 68, { only: ['vocab'] });
+    // Everything below happened BEFORE the reset (an hour ago).
+    const past = new Date(Date.now() - 3600_000).toISOString();
+    completeLessons(d, uid, lessons.slice(0, 2), past);
+    for (let i = 1; i <= 11; i++) {
+      const ts = new Date(Date.now() - i * 86_400_000).toISOString();
+      d.prepare(`INSERT INTO activity_log (user_id, kind, label_fa, xp, minutes, day, created_at) VALUES (?, 'lesson', 'فعالیت', 10, 5, ?, ?)`).run(
+        uid, ts.slice(0, 10), ts,
+      );
+    }
+    addAttempts(d, uid, 'vocab', 40, 30, past);
+    // a reviewed vocab card (cumulative review counters)
+    d.prepare(`INSERT INTO vocabulary (word, meaning_fa) VALUES ('book', 'کتاب')`).run();
+    d.prepare(
+      `INSERT INTO user_vocabulary (user_id, vocab_id, status, correct_count, wrong_count, last_reviewed_at, due_at, created_at)
+       VALUES (?, 1, 'review', 5, 1, ?, ?, ?)`,
+    ).run(uid, past, past, past);
+    return uid;
+  }
+
+  it('resets level, placement floor and skill mastery to A1 / zero', () => {
+    const uid = seededA2User(db);
+    const res = resetLearnerLevel(db, uid);
+    expect(res.level).toBe('A1');
+    expect(res.previousLevel).toBe('A2');
+    expect(res.previousBaseline).toBe('A2');
+    const u = db.prepare(`SELECT level, placement_level FROM users WHERE id = ?`).get(uid) as { level: string; placement_level: string | null };
+    expect(u.level).toBe('A1');
+    expect(u.placement_level).toBe('A1');
+    const scores = db.prepare(`SELECT score FROM user_skill_levels WHERE user_id = ?`).all(uid) as Array<{ score: number }>;
+    expect(scores.every((s) => s.score === 0)).toBe(true);
+    expect(getLevelReset(db, uid)?.at).toBe(res.resetAt);
+  });
+
+  it('reopening the app right after the reset never advances the level', () => {
+    const uid = seededA2User(db);
+    resetLearnerLevel(db, uid);
+    // Every app load calls syncUserLevel (auth/me, dashboard, profile, stats).
+    for (let i = 0; i < 5; i++) {
+      const sync = syncUserLevel(db, uid);
+      expect(sync.changed).toBe(false);
+      expect(sync.level).toBe('A1');
+    }
+    const u = db.prepare(`SELECT level, placement_level FROM users WHERE id = ?`).get(uid) as { level: string; placement_level: string };
+    expect(u.level).toBe('A1');
+    expect(u.placement_level).toBe('A1');
+    const a = assessLevel(db, uid);
+    expect(a.baselineLevel).toBe('A1');
+    expect(a.proposedLevel).toBe('A1');
+    expect(a.direction).toBe('same');
+    expect(a.readyForNext).toBe(false);
+  });
+
+  it('ignores evidence gathered before the reset (only new work counts)', () => {
+    const uid = seededA2User(db);
+    resetLearnerLevel(db, uid);
+    const a = assessLevel(db, uid);
+    expect(a.resetAt).toBeTruthy();
+    expect(a.evidence.points).toBe(0);
+    expect(a.evidence.activeDays).toBe(0);
+    expect(a.evidence.lessonsCompleted).toBe(0);
+    expect(a.evidence.vocabReviews).toBe(0);
+    expect(a.evidence.questionAttempts).toBe(0);
+    expect(a.evidence.accuracySample).toBe(0);
+    expect(a.skills.every((s) => s.raw === 0 && s.effective === 0)).toBe(true);
+    expect(a.requirements.find((r) => r.id === 'evidence')!.have).toBe(0);
+    expect(a.requirements.find((r) => r.id === 'skills')!.have).toBe(0);
+  });
+
+  it('real new practice after the reset can still promote again', () => {
+    const uid = seededA2User(db);
+    resetLearnerLevel(db, uid);
+    const resetMs = new Date(getLevelReset(db, uid)!.at).getTime();
+    const fresh = (offsetMs: number) => new Date(resetMs + offsetMs).toISOString();
+
+    // New work from now on — enough for A1 → A2 proof. Everything is stamped
+    // after the reset moment (a real learner would need days, stamped here).
+    setSkills(db, uid, 78);
+    const lessons = db.prepare(`SELECT id FROM lessons WHERE cefr = 'A1' ORDER BY id`).all() as Array<{ id: string }>;
+    completeLessons(db, uid, lessons.slice(0, lessonsRequiredFor(10)).map((l) => l.id), fresh(1000));
+    for (let i = 0; i < PROMOTION_RULES.A1!.minDays; i++) {
+      const ts = fresh(2000 + i * 60_000);
+      db.prepare(`INSERT INTO activity_log (user_id, kind, label_fa, xp, minutes, day, created_at) VALUES (?, 'lesson', 'فعالیت جدید', 10, 5, ?, ?)`).run(
+        uid, `new-day-${i}`, ts,
+      );
+    }
+    addAttempts(db, uid, 'vocab', 65, 65, fresh(500_000));
+    const a = assessLevel(db, uid);
+    expect(a.evidence.activeDays).toBe(PROMOTION_RULES.A1!.minDays);
+    expect(a.proposedLevel).toBe('A2');
+    const sync = syncUserLevel(db, uid);
+    expect(sync.changed).toBe(true);
+    expect(sync.level).toBe('A2');
+    expect(sync.direction).toBe('up');
+  });
+
+  it('keeps the user history intact (activity log, XP, achievements, progress rows)', () => {
+    const uid = seededA2User(db);
+    resetLearnerLevel(db, uid);
+    const count = (sql: string) => (db.prepare(sql).get(uid) as { c: number }).c;
+    expect(count(`SELECT COUNT(*) c FROM activity_log WHERE user_id = ?`)).toBeGreaterThan(0);
+    expect(count(`SELECT COUNT(*) c FROM lesson_progress WHERE user_id = ?`)).toBe(2);
+    expect(count(`SELECT COUNT(*) c FROM user_vocabulary WHERE user_id = ?`)).toBe(1);
   });
 });

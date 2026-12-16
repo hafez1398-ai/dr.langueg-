@@ -37,6 +37,22 @@ export const PATCH = withAuth<{ id: string }>(
     if (!updates.length) return fail('هیچ تغییری ارسال نشده است.');
     updates.push('updated_at = ?'); values.push(new Date().toISOString());
     db.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`).run(...values, id);
+    // A manual level set by the admin is an explicit override/re-measurement:
+    // drop any earlier "start from zero" gate so the new level is honoured.
+    if (body.level) {
+      try {
+        const prof = db.prepare(`SELECT settings_json FROM profiles WHERE user_id = ?`).get(id) as { settings_json: string | null } | undefined;
+        if (prof) {
+          const settings = JSON.parse(String(prof.settings_json || '{}')) as Record<string, unknown>;
+          if (settings && typeof settings === 'object' && 'levelReset' in settings) {
+            delete settings.levelReset;
+            db.prepare(`UPDATE profiles SET settings_json = ?, updated_at = ? WHERE user_id = ?`).run(JSON.stringify(settings), new Date().toISOString(), id);
+          }
+        }
+      } catch {
+        /* reset metadata is best-effort here — never block the admin update */
+      }
+    }
     db.prepare(`INSERT INTO audit_log (user_id, action, entity, entity_id, meta_json) VALUES (?, 'user.update', 'user', ?, ?)`).run(admin.id, String(id), JSON.stringify(body));
 
     const updated = db.prepare(`SELECT id, name, email, role, level, plan, status, xp, streak, daily_goal_minutes FROM users WHERE id = ?`).get(id);
