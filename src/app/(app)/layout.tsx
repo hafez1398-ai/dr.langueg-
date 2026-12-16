@@ -7,8 +7,8 @@ import { Wrench } from 'lucide-react';
 function maintenanceEnabled(): boolean {
   try {
     const row = getDb().prepare(`SELECT value_json FROM settings WHERE key = 'site'`).get() as { value_json: string } | undefined;
-    const site = safeJson<{ maintenanceMode?: boolean; supportEmail?: string }>(row?.value_json, {});
-    return Boolean(site.maintenanceMode);
+    const site = safeJson<{ maintenanceMode?: boolean; maintenance?: boolean; supportEmail?: string }>(row?.value_json, {});
+    return Boolean(site.maintenanceMode ?? site.maintenance);
   } catch {
     return false;
   }

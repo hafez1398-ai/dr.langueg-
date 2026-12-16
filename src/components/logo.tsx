@@ -1,9 +1,83 @@
-import Link from 'next/link';
-import { cn } from '@/lib/utils';
+'use client';
 
-export function Logo({ size = 'md', href = '/', withText = true, className }: { size?: 'sm' | 'md' | 'lg'; href?: string | null; withText?: boolean; className?: string }) {
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { cn } from '@/lib/utils';
+import { DEFAULT_BRAND_NAME, DEFAULT_BRAND_TAGLINE, hasPersianScript, resolveSiteBrand, splitBrandName, type SiteBrand } from '@/lib/site-brand';
+
+const FALLBACK: SiteBrand = { titleFa: DEFAULT_BRAND_NAME, taglineFa: DEFAULT_BRAND_TAGLINE };
+
+let cachedBrand: SiteBrand | null = null;
+let brandPromise: Promise<SiteBrand> | null = null;
+
+/** Read the platform name/tagline configured in admin settings (cached per page load). */
+function fetchSiteBrand(): Promise<SiteBrand> {
+  if (cachedBrand) return Promise.resolve(cachedBrand);
+  if (!brandPromise) {
+    brandPromise = fetch('/api/site-config', { cache: 'no-store', credentials: 'omit' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: { ok?: boolean; data?: { site?: unknown } } | null) => {
+        cachedBrand = json?.ok ? resolveSiteBrand(json.data?.site) : FALLBACK;
+        return cachedBrand;
+      })
+      .catch(() => FALLBACK);
+  }
+  return brandPromise;
+}
+
+/** Let callers (e.g. the admin settings page) push a fresh brand without a reload. */
+export function primeSiteBrand(site: unknown): void {
+  cachedBrand = resolveSiteBrand(site);
+  brandPromise = Promise.resolve(cachedBrand);
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(new CustomEvent('lingua:brand-updated'));
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+export function useSiteBrand(): SiteBrand {
+  const [brand, setBrand] = useState<SiteBrand>(cachedBrand || FALLBACK);
+  useEffect(() => {
+    let cancelled = false;
+    if (!cachedBrand) {
+      fetchSiteBrand().then((b) => {
+        if (!cancelled) setBrand(b);
+      });
+    }
+    const onBrand = () => {
+      if (!cancelled && cachedBrand) setBrand(cachedBrand);
+    };
+    window.addEventListener('lingua:brand-updated', onBrand);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('lingua:brand-updated', onBrand);
+    };
+  }, []);
+  return brand;
+}
+
+export function Logo({
+  size = 'md',
+  href = '/',
+  withText = true,
+  className,
+  brand: brandOverride,
+}: {
+  size?: 'sm' | 'md' | 'lg';
+  href?: string | null;
+  withText?: boolean;
+  className?: string;
+  brand?: SiteBrand | null;
+}) {
+  const liveBrand = useSiteBrand();
+  const brand = brandOverride || liveBrand;
   const box = size === 'sm' ? 'h-8 w-8' : size === 'lg' ? 'h-12 w-12' : 'h-10 w-10';
   const text = size === 'sm' ? 'text-base' : size === 'lg' ? 'text-2xl' : 'text-xl';
+  const { head, tail } = splitBrandName(brand.titleFa);
+  const brandIsEnglish = !hasPersianScript(brand.titleFa);
   const inner = (
     <span className={cn('inline-flex items-center gap-2.5', className)}>
       <span className={cn('relative grid place-items-center rounded-2xl bg-gradient-to-br from-brand-500 via-brand-600 to-accent-500 text-white shadow-glow', box)}>
@@ -16,17 +90,21 @@ export function Logo({ size = 'md', href = '/', withText = true, className }: { 
       </span>
       {withText ? (
         <span className="flex flex-col leading-none">
-          <span className={cn('en-block font-extrabold tracking-tight text-[var(--fg)]', text)} style={{ fontFamily: "'Inter Variable', sans-serif" }}>
-            LINGUA<span className="text-brand-500"> AI</span>
+          <span
+            className={cn('font-extrabold tracking-tight text-[var(--fg)]', brandIsEnglish ? 'en-block' : '', text)}
+            style={brandIsEnglish ? { fontFamily: "'Inter Variable', sans-serif" } : undefined}
+          >
+            {head}
+            {tail ? <span className="text-brand-500"> {tail}</span> : null}
           </span>
-          <span className="mt-0.5 text-[10px] font-medium text-[var(--fg-muted)]">اکوسیستم هوشمند یادگیری انگلیسی</span>
+          <span className="mt-0.5 text-[10px] font-medium text-[var(--fg-muted)]">{brand.taglineFa}</span>
         </span>
       ) : null}
     </span>
   );
   if (!href) return inner;
   return (
-    <Link href={href} className="inline-flex" aria-label="LINGUA AI">
+    <Link href={href} className="inline-flex" aria-label={brand.titleFa}>
       {inner}
     </Link>
   );

@@ -9,7 +9,7 @@ import {
   LayoutDashboard, BookOpen, Languages, SpellCheck, MessagesSquare, AudioLines, Bot, BookText, BarChart3, User,
   Bell, Menu, X, LogOut, Shield, GraduationCap, Dumbbell, ClipboardList, Settings, ChevronLeft,
 } from 'lucide-react';
-import { Logo } from '@/components/logo';
+import { Logo, useSiteBrand } from '@/components/logo';
 import { Avatar } from '@/components/ui';
 import { ThemeToggle } from '@/components/theme-provider';
 import { FullscreenToggle } from '@/components/fullscreen-provider';
@@ -75,6 +75,7 @@ interface NotificationItem { id: number; titleFa: string; bodyFa: string; kind: 
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const brand = useSiteBrand();
   const [me, setMe] = useState<Me | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -104,6 +105,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         setFeatures(d.features || {});
       })
       .catch(() => {});
+  }, [loadMe]);
+
+  // Profile edits (e.g. the display name) happen on another page — refresh the
+  // header/sidebar identity as soon as the profile page announces a change, so
+  // the old name never lingers after "ذخیرهٔ تغییرات".
+  useEffect(() => {
+    const onProfileUpdated = () => { loadMe(); };
+    window.addEventListener('lingua:profile-updated', onProfileUpdated);
+    return () => window.removeEventListener('lingua:profile-updated', onProfileUpdated);
   }, [loadMe]);
 
   useEffect(() => {
@@ -356,7 +366,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8">{children}</main>
 
         <footer className="border-t bg-[var(--bg-soft)] px-4 py-4 text-center text-xs text-[var(--fg-subtle)]">
-          <span className="en">LINGUA AI</span> — ساخته‌شده برای یادگیری هوشمند انگلیسی فارسی‌زبانان
+          <span className="en">{brand.titleFa}</span> — ساخته‌شده برای یادگیری هوشمند انگلیسی فارسی‌زبانان
         </footer>
       </div>
     </div>

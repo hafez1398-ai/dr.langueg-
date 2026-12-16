@@ -15,10 +15,14 @@ export const PATCH = withAuth<{ id: string }>(
       const body0 = await readJson<{ status?: string; role?: string }>(req);
       if (body0.status === 'suspended' || (body0.role && body0.role !== 'admin')) return fail('نمی‌توانید حساب مدیر فعلی را محدود یا تغییر نقش دهید.', 400);
     }
-    const body = await readJson<{ role?: string; status?: string; plan?: string; level?: string; dailyGoalMinutes?: number }>(req);
+    const body = await readJson<{ name?: string; role?: string; status?: string; plan?: string; level?: string; dailyGoalMinutes?: number }>(req);
     const updates: string[] = [];
     const values: unknown[] = [];
 
+    if (body.name !== undefined) {
+      const name = String(body.name).trim();
+      if (name.length >= 2 && name.length <= 60) { updates.push('name = ?'); values.push(name); }
+    }
     if (body.role && ['student', 'teacher', 'admin'].includes(body.role)) { updates.push('role = ?'); values.push(body.role); }
     if (body.status && ['active', 'suspended'].includes(body.status)) { updates.push('status = ?'); values.push(body.status); }
     if (body.plan && ['free', 'pro', 'premium'].includes(body.plan)) {

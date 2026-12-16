@@ -1,5 +1,6 @@
 import { getDb, safeJson } from '@/lib/db';
 import { ok, withPublic } from '@/lib/api';
+import { resolveSiteBrand } from '@/lib/site-brand';
 
 export const runtime = 'nodejs';
 
@@ -12,7 +13,7 @@ export const GET = withPublic(async () => {
     return { ...fallback, ...safeJson<Partial<T>>(row.value_json, {}) } as T;
   };
 
-  const site = read<{ titleFa: string; taglineFa: string; supportEmail: string; announcementFa: string; maintenanceMode: boolean }>('site', {
+  const site = read<{ titleFa: string; nameFa?: string; taglineFa: string; supportEmail: string; announcementFa: string; maintenanceMode?: boolean; maintenance?: boolean }>('site', {
     titleFa: 'LINGUA AI', taglineFa: '', supportEmail: '', announcementFa: '', maintenanceMode: false,
   });
   const limits = read<{ tutorDailyMessages: number; conversationDailySessions: number; registrationOpen: boolean }>('limits', {
@@ -21,14 +22,15 @@ export const GET = withPublic(async () => {
   const features = read<{ aiTutor: boolean; conversationLab: boolean; pronunciationLab: boolean; stories: boolean; classes: boolean; showPricing: boolean }>('features', {
     aiTutor: true, conversationLab: true, pronunciationLab: true, stories: true, classes: true, showPricing: true,
   });
+  const brand = resolveSiteBrand(site);
 
   return ok({
     site: {
-      titleFa: String(site.titleFa || 'LINGUA AI'),
-      taglineFa: String(site.taglineFa || ''),
+      titleFa: brand.titleFa,
+      taglineFa: brand.taglineFa,
       supportEmail: String(site.supportEmail || ''),
       announcementFa: String(site.announcementFa || ''),
-      maintenanceMode: Boolean(site.maintenanceMode),
+      maintenanceMode: Boolean(site.maintenanceMode ?? site.maintenance),
     },
     registrationOpen: limits.registrationOpen !== false,
     features: {

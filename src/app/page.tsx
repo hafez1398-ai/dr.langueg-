@@ -11,6 +11,7 @@ import { FullscreenToggle } from '@/components/fullscreen-provider';
 import { TokenRedirect } from '@/components/token-redirect';
 import { SCENARIOS } from '@/lib/ai/scenarios';
 import { getDb, safeJson } from '@/lib/db';
+import { resolveSiteBrand } from '@/lib/site-brand';
 
 const FEATURES = [
   { icon: Eye, title: 'یادگیری تصویری و شهودی', desc: 'هر واژه با تصویر، تلفظ بومی و جملهٔ واقعی؛ بدون ترجمهٔ مستقیم، مثل یک کودک زبان یاد بگیری.', color: '#4562f0' },
@@ -37,10 +38,20 @@ function pricingEnabled(): boolean {
   }
 }
 
+function siteBrand() {
+  try {
+    const row = getDb().prepare(`SELECT value_json FROM settings WHERE key = 'site'`).get() as { value_json: string } | undefined;
+    return resolveSiteBrand(safeJson<Record<string, unknown>>(row?.value_json, {}));
+  } catch {
+    return resolveSiteBrand(null);
+  }
+}
+
 export default async function LandingPage() {
   const user = await getSessionUser();
   if (user) redirect('/dashboard');
   const showPricing = pricingEnabled();
+  const brand = siteBrand();
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-[var(--bg)]">
@@ -48,7 +59,7 @@ export default async function LandingPage() {
       {/* Nav */}
       <header className="sticky top-0 z-40 border-b bg-[var(--bg-soft)]/80 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Logo size="md" href="/" />
+          <Logo size="md" href="/" brand={brand} />
           <nav className="hidden items-center gap-6 text-sm font-medium text-[var(--fg-muted)] md:flex">
             <a href="#features" className="transition hover:text-brand-600">امکانات</a>
             <a href="#how" className="transition hover:text-brand-600">روش یادگیری</a>
@@ -81,7 +92,7 @@ export default async function LandingPage() {
               انگلیسی را <span className="gradient-text">تصویری، شهودی و هوشمند</span> یاد بگیر — بدون ترجمهٔ کلمه‌به‌کلمه
             </h1>
             <p className="mx-auto mt-5 max-w-xl text-base leading-8 text-[var(--fg-muted)] lg:mx-0">
-              <span className="en font-semibold">LINGUA AI</span> یک اکوسیستم کامل است: از تعیین سطح هوشمند و درس‌های تصویری تا آزمایشگاه مکالمه با هوش مصنوعی، اصلاح تلفظ فارسی‌زبانان و برنامهٔ یادگیری اختصاصی که هر روز با تو هماهنگ می‌شود.
+              <span className="en font-semibold">{brand.titleFa}</span> یک اکوسیستم کامل است: از تعیین سطح هوشمند و درس‌های تصویری تا آزمایشگاه مکالمه با هوش مصنوعی، اصلاح تلفظ فارسی‌زبانان و برنامهٔ یادگیری اختصاصی که هر روز با تو هماهنگ می‌شود.
             </p>
             <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row lg:justify-start">
               <Link href="/register" className="btn-primary w-full text-base sm:w-auto">
@@ -257,8 +268,8 @@ export default async function LandingPage() {
 
       <footer className="border-t bg-[var(--bg-soft)] py-8">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-center sm:flex-row sm:px-6 sm:text-right">
-          <Logo size="sm" href="/" />
-          <p className="text-xs text-[var(--fg-subtle)]">© ۲۰۲۶ <span className="en">LINGUA AI</span> — همهٔ محتوای آموزشی اختصاصی است.</p>
+          <Logo size="sm" href="/" brand={brand} />
+          <p className="text-xs text-[var(--fg-subtle)]">© ۲۰۲۶ <span className="en">{brand.titleFa}</span> — همهٔ محتوای آموزشی اختصاصی است.</p>
           <div className="flex items-center gap-4 text-xs text-[var(--fg-muted)]">
             {showPricing ? <Link href="/pricing" className="hover:text-brand-600">طرح‌ها</Link> : null}
             <Link href="/login" className="hover:text-brand-600">ورود</Link>

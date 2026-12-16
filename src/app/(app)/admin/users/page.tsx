@@ -27,7 +27,7 @@ export default function AdminUsersPage() {
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<AdminUser | null>(null);
-  const [form, setForm] = useState({ role: 'student', status: 'active', plan: 'free', level: 'A1', dailyGoalMinutes: 15 });
+  const [form, setForm] = useState({ name: '', role: 'student', status: 'active', plan: 'free', level: 'A1', dailyGoalMinutes: 15 });
   const [saving, setSaving] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -59,7 +59,7 @@ export default function AdminUsersPage() {
 
   const openEdit = (u: AdminUser) => {
     setEditing(u);
-    setForm({ role: u.role, status: u.status, plan: u.plan, level: u.level, dailyGoalMinutes: 15 });
+    setForm({ name: u.name, role: u.role, status: u.status, plan: u.plan, level: u.level, dailyGoalMinutes: 15 });
   };
 
   const save = async () => {
@@ -177,6 +177,10 @@ export default function AdminUsersPage() {
               </div>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label className="label">نام نمایشی</label>
+                <input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="input" maxLength={60} placeholder="نام کاربر" />
+              </div>
               <div>
                 <label className="label">نقش</label>
                 <select value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))} className="input">

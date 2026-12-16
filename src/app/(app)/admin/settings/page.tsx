@@ -7,6 +7,8 @@ import { useToast } from '@/components/toast';
 import { PageHeader, Spinner } from '@/components/ui';
 import { toPersianDigits, timeAgoFa } from '@/lib/persian';
 import { cn } from '@/lib/utils';
+import { resolveSiteBrand } from '@/lib/site-brand';
+import { primeSiteBrand } from '@/components/logo';
 
 interface AuditRow { id: number; action: string; entity: string; entityId: string | null; createdAt: string; userName: string | null }
 interface SettingsResponse { settings: { site?: Record<string, unknown>; limits?: Record<string, unknown>; features?: Record<string, unknown> }; audits: AuditRow[] }
@@ -35,8 +37,9 @@ export default function AdminSettingsPage() {
       const d = await apiGet<SettingsResponse>('/api/admin/settings');
       setAudits(d.audits);
       const s = (d.settings.site || {}) as Record<string, unknown>;
+      const brand = resolveSiteBrand(s);
       setSite({
-        titleFa: String(s.titleFa ?? 'LINGUA AI'), taglineFa: String(s.taglineFa ?? 'پلتفرم هوشمند یادگیری زبان انگلیسی برای فارسی‌زبانان'),
+        titleFa: brand.titleFa, taglineFa: brand.taglineFa,
         supportEmail: String(s.supportEmail ?? 'support@lingua.ai'), announcementFa: String(s.announcementFa ?? ''), maintenanceMode: Boolean(s.maintenanceMode ?? false),
       });
       const l = (d.settings.limits || {}) as Record<string, unknown>;
@@ -63,6 +66,7 @@ export default function AdminSettingsPage() {
     try {
       await apiPut('/api/admin/settings', { key, value });
       success('تنظیمات ذخیره شد', `${label} با موفقیت به‌روز شد.`);
+      if (key === 'site') primeSiteBrand(value);
       await load();
     } catch (e) {
       toastError('خطا', e instanceof Error ? e.message : '');

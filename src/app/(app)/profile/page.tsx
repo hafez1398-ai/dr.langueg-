@@ -84,6 +84,13 @@ export default function ProfilePage() {
       success('پروفایل ذخیره شد', 'تغییراتت اعمال شد.');
       const d = await apiGet<ProfileResponse>('/api/profile');
       setData(d);
+      // Tell the app shell (header + sidebar) to re-read the user so the new
+      // display name shows immediately instead of after a page reload.
+      try {
+        window.dispatchEvent(new CustomEvent('lingua:profile-updated'));
+      } catch {
+        /* ignore */
+      }
     } catch (e) {
       toastError('خطا در ذخیره', e instanceof Error ? e.message : '');
     } finally {
