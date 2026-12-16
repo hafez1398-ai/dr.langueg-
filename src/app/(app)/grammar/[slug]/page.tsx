@@ -10,6 +10,7 @@ import { useToast } from '@/components/toast';
 import { ProgressBar, Spinner, LevelBadge } from '@/components/ui';
 import { BackLink } from '@/components/app-shell';
 import { SpeakButton } from '@/components/speak-button';
+import { SpeakMeaningButton } from '@/components/speak-meaning-button';
 import { toPersianDigits } from '@/lib/persian';
 import { cn } from '@/lib/utils';
 
@@ -114,7 +115,10 @@ export default function GrammarTopicPage() {
               <div key={i} className="flex items-center justify-between gap-3 rounded-xl border bg-[var(--bg-card)] p-3.5">
                 <div className="min-w-0">
                   <p className="en-block text-sm font-semibold leading-6 sm:text-base" dir="ltr">{ex.en}</p>
-                  <p className="mt-1 text-xs text-[var(--fg-muted)]">{ex.fa}</p>
+                  <p className="mt-1 flex items-center gap-2 text-xs text-[var(--fg-muted)]">
+                    {ex.fa}
+                    {ex.fa ? <SpeakMeaningButton meaningFa={ex.fa} size="sm" /> : null}
+                  </p>
                 </div>
                 <SpeakButton text={ex.en} size="sm" rate={0.9} />
               </div>

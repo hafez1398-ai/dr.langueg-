@@ -13,6 +13,7 @@ import { Logo } from '@/components/logo';
 import { Avatar } from '@/components/ui';
 import { ThemeToggle } from '@/components/theme-provider';
 import { FullscreenToggle } from '@/components/fullscreen-provider';
+import { PersianVoiceToggle } from '@/components/persian-voice-toggle';
 import { apiGet, apiPost } from '@/lib/client-api';
 import { clearAuthToken } from '@/lib/auth-client';
 import { toPersianDigits, timeAgoFa } from '@/lib/persian';
@@ -289,6 +290,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             </div>
             <div className="flex items-center gap-1.5">
+              <PersianVoiceToggle />
               <FullscreenToggle />
               <ThemeToggle />
               <div className="relative">

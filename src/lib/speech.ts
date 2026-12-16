@@ -10,6 +10,38 @@
 
 let cachedVoices: SpeechSynthesisVoice[] = [];
 
+const PREFERRED_VOICE_RE = /google|samantha|daniel|alex|zira|aria|jenny|natural/i;
+
+function normalizeLang(lang: string | null | undefined): string {
+  return String(lang || '').toLowerCase().replace(/_/g, '-');
+}
+
+/**
+ * Pure voice picker (exported for tests).
+ * - an explicitly chosen voice name always wins;
+ * - then an exact language match (preferring natural-sounding voices for English);
+ * - then any voice of the same base language (e.g. `fa` for `fa-IR`);
+ * - English may fall back to any `en*` voice, other languages NEVER borrow an
+ *   English voice (so a missing Persian voice degrades to "no sound" instead of
+ *   reading Persian text with an English pronunciation).
+ */
+export function pickVoiceFor<T extends { lang: string; name: string }>(voices: T[], lang: string, voiceName?: string): T | null {
+  if (!voices?.length) return null;
+  if (voiceName) {
+    const named = voices.find((v) => v.name === voiceName);
+    if (named) return named;
+  }
+  const want = normalizeLang(lang);
+  const base = want.split('-')[0] || '';
+  const english = base === 'en';
+  return (
+    voices.find((v) => normalizeLang(v.lang) === want && (english ? PREFERRED_VOICE_RE.test(v.name) : true)) ||
+    voices.find((v) => normalizeLang(v.lang) === want) ||
+    voices.find((v) => (base && (normalizeLang(v.lang) === base || normalizeLang(v.lang).startsWith(`${base}-`))) || false) ||
+    (english ? voices.find((v) => normalizeLang(v.lang).startsWith('en')) || null : null)
+  );
+}
+
 function loadVoices(): Promise<SpeechSynthesisVoice[]> {
   return new Promise((resolve) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return resolve([]);
@@ -38,18 +70,23 @@ export async function speak(text: string, opts: { lang?: string; rate?: number; 
     return;
   }
   const synth = window.speechSynthesis;
-  synth.cancel();
   const voices = cachedVoices.length ? cachedVoices : await loadVoices();
   const lang = opts.lang || 'en-US';
+  const preferred = pickVoiceFor(voices, lang, opts.voiceName);
+  // English may fall back to the browser's default voice; other languages
+  // (e.g. Persian) stay silent when no matching voice exists — reading Persian
+  // text with an English voice would sound wrong. Crucially, we must NOT cancel
+  // whatever is currently playing when we cannot speak at all.
+  const baseLang = normalizeLang(lang).split('-')[0];
+  if (!preferred && baseLang !== 'en') {
+    opts.onEnd?.();
+    return;
+  }
+  synth.cancel();
   const utter = new SpeechSynthesisUtterance(text);
-  utter.lang = lang;
+  utter.lang = preferred?.lang || lang;
   utter.rate = opts.rate ?? 0.95;
   utter.pitch = opts.pitch ?? 1;
-  const preferred =
-    (opts.voiceName && voices.find((v) => v.name === opts.voiceName)) ||
-    voices.find((v) => v.lang === lang && /google|samantha|daniel|alex|zira|aria|jenny|natural/i.test(v.name)) ||
-    voices.find((v) => v.lang === lang) ||
-    voices.find((v) => v.lang.startsWith('en'));
   if (preferred) utter.voice = preferred;
   utter.onend = () => opts.onEnd?.();
   utter.onerror = () => opts.onEnd?.();
@@ -63,6 +100,25 @@ export function stopSpeaking(): void {
 export function listEnglishVoices(): SpeechSynthesisVoice[] {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
   return window.speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en'));
+}
+
+/** Persian (fa / fa-IR) voices available in this browser. */
+export function listPersianVoices(): SpeechSynthesisVoice[] {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+  return window.speechSynthesis.getVoices().filter((v) => normalizeLang(v.lang).startsWith('fa'));
+}
+
+/**
+ * Read Persian text aloud with the browser's Persian voice.
+ * No-op (silent) when the browser has no Persian voice — never uses an English voice.
+ */
+export async function speakPersian(text: string, opts: { rate?: number; pitch?: number; onEnd?: () => void } = {}): Promise<void> {
+  const clean = String(text || '').trim();
+  if (!clean) {
+    opts.onEnd?.();
+    return;
+  }
+  await speak(clean, { lang: 'fa-IR', rate: opts.rate ?? 0.95, pitch: opts.pitch, onEnd: opts.onEnd });
 }
 
 // ───────────────────────────── Speech recognition ─────────────────────────────

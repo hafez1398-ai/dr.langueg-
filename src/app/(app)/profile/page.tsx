@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { User, Save, Lock, Target, Clock, TrendingUp, Check, Sun, Moon, Volume2, Play } from 'lucide-react';
+import { User, Save, Lock, Target, Clock, TrendingUp, Check, Sun, Moon, Volume2, Play, Languages } from 'lucide-react';
 import { apiGet, apiPut } from '@/lib/client-api';
 import { useToast } from '@/components/toast';
 import { useTheme } from '@/components/theme-provider';
 import { PageHeader, Spinner, Avatar, LevelBadge, ProgressBar } from '@/components/ui';
 import { toPersianDigits, formatFaDate } from '@/lib/persian';
 import { speak, listEnglishVoices } from '@/lib/speech';
+import { usePersianVoice } from '@/components/persian-voice-provider';
 import {  cn, CEFR_META, type Cefr , formatMinutes } from '@/lib/utils';
 
 interface ProfileUser {
@@ -27,6 +28,7 @@ const PLAN_FA: Record<string, string> = { free: 'رایگان', pro: 'حرفه�
 export default function ProfilePage() {
   const { success, error: toastError, info } = useToast();
   const { theme, toggle } = useTheme();
+  const persianVoice = usePersianVoice();
   const [data, setData] = useState<ProfileResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -247,6 +249,51 @@ export default function ProfilePage() {
           ) : (
             <p className="mt-2 text-[11px] text-[var(--fg-subtle)]">مرورگر تو صدای انگلیسی قابل انتخابی ندارد یا هنوز بارگذاری نشده است. Chrome یا Edge صدای بهتری دارند.</p>
           )}
+        </div>
+
+        <div className="mt-3 rounded-xl bg-[var(--bg-soft)] p-3.5">
+          <div className="flex items-center gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-500/10 text-brand-500"><Languages className="h-5 w-5" /></span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold">پخش فارسی معنی واژه‌ها</p>
+              <p className="text-[11px] text-[var(--fg-muted)]">با انتخاب هر واژه، معنی فارسی آن با صدای فارسی خوانده می‌شود (قابل روشن/خاموش کردن از هر صفحه با دکمهٔ «فارسی» در نوار بالا)</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={persianVoice.enabled}
+              aria-label="پخش فارسی معنی واژه‌ها"
+              onClick={() => {
+                if (!persianVoice.supported) {
+                  toastError('پخش صدا پشتیبانی نمی‌شود', 'مرورگر تو از خواندن متن با صدا پشتیبانی نمی‌کند.');
+                  return;
+                }
+                if (!persianVoice.enabled && !persianVoice.available) {
+                  toastError('صدای فارسی در دسترس نیست', 'مرورگر تو هنوز صدای فارسی ندارد. در Chrome/Edge می‌توانی از تنظیمات سیستم یک صدای فارسی اضافه کنی.');
+                  return;
+                }
+                const next = !persianVoice.enabled;
+                persianVoice.setEnabled(next);
+                if (next) info('پخش فارسی معنی روشن شد', 'هر واژه‌ای که انتخاب کنی، معنی فارسی‌اش خوانده می‌شود.');
+                else info('پخش فارسی معنی خاموش شد', 'دیگر معنی فارسی واژه‌ها به‌صورت خودکار خوانده نمی‌شود.');
+              }}
+              data-persian-voice-profile-toggle=""
+              data-persian-voice-state={!persianVoice.supported ? 'unsupported' : !persianVoice.available && !persianVoice.enabled ? 'no-voice' : persianVoice.enabled ? 'on' : 'off'}
+              className={cn(
+                'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition-colors',
+                persianVoice.enabled ? 'bg-brand-500' : 'bg-[var(--border)]',
+                !persianVoice.supported && 'opacity-50',
+              )}
+            >
+              <span className={cn('h-5 w-5 rounded-full bg-white shadow transition-transform', persianVoice.enabled ? '-translate-x-5' : 'translate-x-0')} />
+            </button>
+          </div>
+          {persianVoice.supported && !persianVoice.available ? (
+            <p className="mt-2 text-[11px] text-[var(--fg-subtle)]">مرورگر تو در حال حاضر صدای فارسی ندارد؛ قابلیت بی‌صدا می‌ماند تا صدای فارسی نصب شود (Chrome یا Edge با زبان فارسی سیستم توصیه می‌شود).</p>
+          ) : null}
+          {!persianVoice.supported ? (
+            <p className="mt-2 text-[11px] text-[var(--fg-subtle)]">مرورگر تو از پخش صدا (Text-to-Speech) پشتیبانی نمی‌کند.</p>
+          ) : null}
         </div>
       </section>
 

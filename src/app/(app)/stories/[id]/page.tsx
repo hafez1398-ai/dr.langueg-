@@ -10,6 +10,8 @@ import { useToast } from '@/components/toast';
 import { Spinner, ProgressBar, LevelBadge } from '@/components/ui';
 import { BackLink } from '@/components/app-shell';
 import { SpeakButton } from '@/components/speak-button';
+import { SpeakMeaningButton } from '@/components/speak-meaning-button';
+import { usePersianVoice } from '@/components/persian-voice-provider';
 import { toPersianDigits } from '@/lib/persian';
 import { cn } from '@/lib/utils';
 import { speak, stopSpeaking } from '@/lib/speech';
@@ -41,6 +43,7 @@ type Phase = 'read' | 'quiz' | 'result';
 export default function StoryReaderPage() {
   const params = useParams<{ id: string }>();
   const { success, error: toastError, info } = useToast();
+  const { speakMeaning } = usePersianVoice();
   const [data, setData] = useState<DetailResponse | null>(null);
   const [error, setError] = useState('');
   const [phase, setPhase] = useState<Phase>('read');
@@ -195,7 +198,14 @@ export default function StoryReaderPage() {
                       <p className="en-block text-base leading-8 sm:text-lg sm:leading-9" dir="ltr">{p.en}</p>
                       <div className="mt-2.5 flex items-center gap-2">
                         <SpeakButton text={p.en} size="sm" rate={0.88} />
-                        <button onClick={() => setShowFa((s) => ({ ...s, [i]: !s[i] }))} className="text-[11px] font-semibold text-brand-600 hover:underline dark:text-brand-300">
+                        <button
+                          onClick={() => {
+                            const next = !(showAllFa || showFa[i]);
+                            setShowFa((s) => ({ ...s, [i]: next }));
+                            if (next) speakMeaning(p.fa);
+                          }}
+                          className="text-[11px] font-semibold text-brand-600 hover:underline dark:text-brand-300"
+                        >
                           <Languages className="ml-1 inline h-3.5 w-3.5" /> {fa ? 'پنهان کردن ترجمه' : 'نمایش ترجمهٔ فارسی'}
                         </button>
                       </div>
@@ -216,7 +226,10 @@ export default function StoryReaderPage() {
                   <div key={i} className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-soft)] p-2.5">
                     <div>
                       <p className="en text-sm font-bold" dir="ltr">{v.word}</p>
-                      <p className="text-xs text-[var(--fg-muted)]">{v.meaningFa}</p>
+                      <p className="flex items-center gap-2 text-xs text-[var(--fg-muted)]">
+                        {v.meaningFa}
+                        <SpeakMeaningButton meaningFa={v.meaningFa} size="sm" />
+                      </p>
                     </div>
                     <SpeakButton text={v.word} size="sm" rate={0.85} />
                   </div>

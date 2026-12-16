@@ -13,6 +13,8 @@ import { toPersianDigits } from '@/lib/persian';
 import { cn } from '@/lib/utils';
 import { speak, stopSpeaking } from '@/lib/speech';
 import { SpeakButton } from '@/components/speak-button';
+import { SpeakMeaningButton } from '@/components/speak-meaning-button';
+import { usePersianVoice } from '@/components/persian-voice-provider';
 import { skillLabel } from '@/lib/client-utils';
 
 interface Question {
@@ -31,6 +33,7 @@ const SKILLS = [
 
 export default function PracticePage() {
   const { success, error: toastError } = useToast();
+  const { speakMeaning } = usePersianVoice();
   const [mode, setMode] = useState<'setup' | 'playing' | 'done'>('setup');
   const [skill, setSkill] = useState('mixed');
   const [count, setCount] = useState(10);
@@ -102,6 +105,9 @@ export default function PracticePage() {
         setWrongOnes((w) => [...w, { q, chosen: i, correctIndex: res.correctIndex }]);
         setLastXp(null);
       }
+      // «پخش فارسی معنی»: after the answer is revealed, read the Persian
+      // explanation aloud (it carries the meaning of the word in question).
+      if (res.explanationFa) setTimeout(() => speakMeaning(res.explanationFa), 450);
       setTimeout(() => setLastXp(null), 900);
     } catch (e) {
       toastError('خطا', e instanceof Error ? e.message : '');
@@ -334,7 +340,12 @@ export default function PracticePage() {
                   {feedback.correct ? <Check className="mt-0.5 h-4 w-4 shrink-0" /> : <Info className="mt-0.5 h-4 w-4 shrink-0" />}
                   <div>
                     <p className="font-bold">{feedback.correct ? 'درست بود! ✨' : `پاسخ درست: ${q.options[feedback.correctIndex]}`}</p>
-                    {q.explanationFa ? <p className="mt-1 opacity-90">{q.explanationFa}</p> : null}
+                    {q.explanationFa ? (
+                      <p className="mt-1 flex items-start gap-2 opacity-90">
+                        <span>{q.explanationFa}</span>
+                        <SpeakMeaningButton meaningFa={q.explanationFa} size="sm" className="shrink-0" />
+                      </p>
+                    ) : null}
                   </div>
                 </div>
                 <button onClick={next} disabled={submitting} className="btn-primary mt-4 w-full">

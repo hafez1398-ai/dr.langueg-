@@ -11,6 +11,8 @@ import {
 import { apiGet, apiPost } from '@/lib/client-api';
 import { useToast } from '@/components/toast';
 import { SpeakButton } from '@/components/speak-button';
+import { SpeakMeaningButton } from '@/components/speak-meaning-button';
+import { usePersianVoice } from '@/components/persian-voice-provider';
 import { PictureCard } from '@/components/picture-card';
 import { ProgressBar, Spinner, LevelBadge } from '@/components/ui';
 import { toPersianDigits } from '@/lib/persian';
@@ -387,6 +389,7 @@ function InfoSection({ titleFa, bodyFa, isFinal, onNext, lessonTitle }: { titleF
 // ─────────────────────────── Vocab card ───────────────────────────
 function VocabCardSection({ payload, onNext }: { payload: Record<string, unknown>; onNext: () => void }) {
   const [showFa, setShowFa] = useState(false);
+  const { speakMeaning } = usePersianVoice();
   const word = String(payload.word || '');
   const ipa = String(payload.ipa || '');
   const meaningFa = String(payload.meaningFa || '');
@@ -413,10 +416,13 @@ function VocabCardSection({ payload, onNext }: { payload: Record<string, unknown
         </div>
         <SpeakButton text={word} size="lg" variant="solid" rate={0.85} label="گوش بده" />
         {!showFa ? (
-          <button onClick={() => setShowFa(true)} className="btn-ghost btn-sm text-xs"><Eye className="h-3.5 w-3.5" /> نمایش معنی فارسی</button>
+          <button onClick={() => { setShowFa(true); speakMeaning(meaningFa); }} className="btn-ghost btn-sm text-xs"><Eye className="h-3.5 w-3.5" /> نمایش معنی فارسی</button>
         ) : (
           <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md space-y-3 text-center">
-            <p className="text-lg font-bold text-brand-600 dark:text-brand-300">{meaningFa}</p>
+            <p className="flex items-center justify-center gap-2 text-lg font-bold text-brand-600 dark:text-brand-300">
+              {meaningFa}
+              <SpeakMeaningButton meaningFa={meaningFa} size="sm" />
+            </p>
             <div className="card-soft p-4 text-right">
               <p className="en-block text-sm font-semibold" dir="ltr">{exampleEn}</p>
               <div className="mt-1.5 flex items-center justify-between gap-2">
@@ -449,13 +455,18 @@ function ImageChooseSection({ payload, answered, onAnswer, onNext }: {
   const answerIndex = Number(payload.answerIndex ?? 0);
   const explanationFa = String(payload.explanationFa || '');
   const [selected, setSelected] = useState<number | null>(null);
+  const { speakMeaning } = usePersianVoice();
 
   const choose = (i: number) => {
     if (answered) return;
     setSelected(i);
     const correct = i === answerIndex;
     onAnswer(correct);
-    if (correct) speak(target.word, { rate: 0.85 });
+    if (correct) {
+      // English word first, then the Persian meaning (chained so the Persian
+      // voice does not cut the English pronunciation off mid-word).
+      speak(target.word, { rate: 0.85, onEnd: () => speakMeaning(target.meaningFa) });
+    }
   };
 
   return (
@@ -491,8 +502,10 @@ function ListenChooseSection({ payload, answered, onAnswer, onNext }: {
   const options = (payload.options as string[]) || [];
   const answerIndex = Number(payload.answerIndex ?? 0);
   const explanationFa = String(payload.explanationFa || '');
+  const translationFa = String(payload.translationFa || '');
   const [selected, setSelected] = useState<number | null>(null);
   const [plays, setPlays] = useState(0);
+  const { speakMeaning } = usePersianVoice();
 
   const play = () => {
     setPlays((p) => p + 1);
@@ -502,7 +515,10 @@ function ListenChooseSection({ payload, answered, onAnswer, onNext }: {
   const choose = (i: number) => {
     if (answered) return;
     setSelected(i);
-    onAnswer(i === answerIndex);
+    const correct = i === answerIndex;
+    onAnswer(correct);
+    // The learner just picked the word they heard → read its Persian meaning.
+    if (correct) speakMeaning(translationFa);
   };
 
   return (
@@ -553,6 +569,7 @@ function BuildSentenceSection({ payload, answered, onAnswer, onNext }: {
   const explanationFa = String(payload.explanationFa || '');
   const [picked, setPicked] = useState<number[]>([]);
   const [showHint, setShowHint] = useState(false);
+  const { speakMeaning } = usePersianVoice();
 
   const pick = (i: number) => {
     if (answered || picked.includes(i)) return;
@@ -566,7 +583,9 @@ function BuildSentenceSection({ payload, answered, onAnswer, onNext }: {
     const made = picked.map((i) => tokens[i]).join(' ');
     const correct = normalizeSentence(made) === normalizeSentence(answer.join(' '));
     onAnswer(correct);
-    if (correct) speak(answer.join(' '), { rate: 0.9 });
+    if (correct) {
+      speak(answer.join(' '), { rate: 0.9, onEnd: () => speakMeaning(translation) });
+    }
   };
 
   const remaining = tokens.map((t, i) => ({ t, i })).filter(({ i }) => !picked.includes(i));
@@ -576,6 +595,7 @@ function BuildSentenceSection({ payload, answered, onAnswer, onNext }: {
       <p className="text-center text-xs font-semibold text-[var(--fg-muted)]">{String(payload.promptFa || 'واژه‌ها را مرتب کن تا جملهٔ درست ساخته شود.')}</p>
       <div className="mt-2 flex items-center justify-center gap-2 text-center">
         <p className="text-sm font-semibold text-brand-600 dark:text-brand-300">{translation}</p>
+        {translation ? <SpeakMeaningButton meaningFa={translation} size="sm" /> : null}
         <button onClick={() => setShowHint((s) => !s)} className="text-[11px] text-[var(--fg-subtle)] underline">{showHint ? 'پنهان' : 'راهنما'}</button>
       </div>
       {showHint ? <p className="en mt-2 text-center text-xs text-[var(--fg-subtle)]" dir="ltr">Starts with: “{answer[0]}”</p> : null}
@@ -645,7 +665,10 @@ function GrammarNoteSection({ payload, onNext }: { payload: Record<string, unkno
               <div key={i} className="flex items-center justify-between gap-3 rounded-xl border bg-[var(--bg-card)] p-3">
                 <div className="min-w-0">
                   <p className="en-block text-sm font-semibold" dir="ltr">{ex.en}</p>
-                  <p className="mt-0.5 text-xs text-[var(--fg-muted)]">{ex.fa}</p>
+                  <p className="mt-0.5 flex items-center gap-2 text-xs text-[var(--fg-muted)]">
+                    {ex.fa}
+                    {ex.fa ? <SpeakMeaningButton meaningFa={ex.fa} size="sm" /> : null}
+                  </p>
                 </div>
                 <SpeakButton text={ex.en} size="sm" />
               </div>
@@ -766,7 +789,12 @@ function DialogueSection({ payload, onNext }: { payload: Record<string, unknown>
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] font-bold text-brand-600 dark:text-brand-300">{l.speaker}</p>
                 <p className="en mt-1 text-sm font-semibold leading-relaxed sm:text-base" dir="ltr">{l.en}</p>
-                {showFa ? <p className="mt-1 text-xs text-[var(--fg-muted)]">{l.fa}</p> : null}
+                {showFa ? (
+                  <p className="mt-1 flex items-center gap-2 text-xs text-[var(--fg-muted)]">
+                    {l.fa}
+                    {l.fa ? <SpeakMeaningButton meaningFa={l.fa} size="sm" /> : null}
+                  </p>
+                ) : null}
               </div>
               <SpeakButton text={l.en} size="sm" rate={0.9} />
             </div>
@@ -846,7 +874,10 @@ function SpeakSection({ payload, answered, onResult, onNext }: {
       <div className="flex items-center gap-2 text-xs font-semibold text-accent-600 dark:text-accent-400"><Mic className="h-4 w-4" /> حالا نوبت توست — با صدای بلند بگو</div>
       <div className="mt-4 rounded-2xl bg-[var(--bg-soft)] p-5 text-center">
         <p className="en text-lg font-bold leading-relaxed sm:text-xl" dir="ltr">{text}</p>
-        <p className="mt-2 text-xs text-[var(--fg-muted)]">{translationFa}</p>
+        <p className="mt-2 flex items-center justify-center gap-2 text-xs text-[var(--fg-muted)]">
+          {translationFa}
+          {translationFa ? <SpeakMeaningButton meaningFa={translationFa} size="sm" /> : null}
+        </p>
         <div className="mt-3 flex justify-center"><SpeakButton text={text} size="sm" variant="soft" label="اول گوش بده" rate={0.9} /></div>
       </div>
       {tipFa ? <p className="mt-3 text-xs text-[var(--fg-muted)]">💡 {tipFa}</p> : null}

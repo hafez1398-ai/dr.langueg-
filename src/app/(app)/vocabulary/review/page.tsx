@@ -10,6 +10,8 @@ import { ProgressBar, Spinner, EmptyState } from '@/components/ui';
 import { BackLink } from '@/components/app-shell';
 import { PictureCard } from '@/components/picture-card';
 import { SpeakButton } from '@/components/speak-button';
+import { SpeakMeaningButton } from '@/components/speak-meaning-button';
+import { usePersianVoice } from '@/components/persian-voice-provider';
 import { toPersianDigits } from '@/lib/persian';
 import {  cn , formatMinutes } from '@/lib/utils';
 import { speak } from '@/lib/speech';
@@ -26,6 +28,7 @@ type Phase = 'loading' | 'front' | 'back' | 'finished';
 
 export default function VocabularyReviewPage() {
   const { success, error: toastError } = useToast();
+  const { speakMeaning } = usePersianVoice();
   const [phase, setPhase] = useState<Phase>('loading');
   const [cards, setCards] = useState<Card[]>([]);
   const [index, setIndex] = useState(0);
@@ -79,6 +82,8 @@ export default function VocabularyReviewPage() {
     setSelected(i);
     setIsCorrect(correct);
     setPhase('back');
+    // «پخش فارسی معنی»: reading the meaning aloud right when the answer is revealed.
+    speakMeaning(card.meaningFa);
   };
 
   const grade = async (known: boolean) => {
@@ -238,7 +243,10 @@ export default function VocabularyReviewPage() {
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="en text-base font-black" dir="ltr">{card.word} <span className="text-xs font-normal text-[var(--fg-muted)]">/{card.ipa}/ · {card.partOfSpeech}</span></p>
-                      <p className="mt-0.5 text-sm font-bold text-brand-600 dark:text-brand-300">{card.meaningFa}</p>
+                      <p className="mt-0.5 flex items-center gap-2 text-sm font-bold text-brand-600 dark:text-brand-300">
+                        {card.meaningFa}
+                        <SpeakMeaningButton meaningFa={card.meaningFa} size="sm" />
+                      </p>
                     </div>
                     <SpeakButton text={card.word} size="sm" variant="soft" rate={0.85} />
                   </div>
