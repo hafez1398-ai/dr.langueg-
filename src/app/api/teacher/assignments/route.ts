@@ -40,11 +40,20 @@ export const POST = withAuth(
     const info = db.prepare(`INSERT INTO assignments (class_id, lesson_id, title, description, due_date) VALUES (?, ?, ?, ?, ?)`).run(
       body.classId, body.lessonId || null, body.title.trim().slice(0, 120), (body.description || '').slice(0, 500), body.dueDate || null,
     );
-    // pre-create pending submissions for all members
+    // pre-create pending submissions + notify every member so the new
+    // assignment shows up in their notifications bell.
     const members = db.prepare(`SELECT user_id FROM class_members WHERE class_id = ?`).all(body.classId) as Array<{ user_id: number }>;
     const ins = db.prepare(`INSERT OR IGNORE INTO assignment_submissions (assignment_id, user_id, status) VALUES (?, ?, 'pending')`);
-    for (const m of members) ins.run(info.lastInsertRowid, m.user_id);
-    return ok({ id: Number(info.lastInsertRowid) });
+    const notif = db.prepare(`INSERT INTO notifications (user_id, title_fa, body_fa, kind) VALUES (?, ?, ?, 'assignment')`);
+    const dueTxt = body.dueDate ? ` — مهلت: ${String(body.dueDate).slice(0, 10)}` : '';
+    const tx = db.transaction(() => {
+      for (const m of members) {
+        ins.run(info.lastInsertRowid, m.user_id);
+        notif.run(m.user_id, `تکلیف جدید: ${body.title!.trim().slice(0, 80)}`, `${(body.description || '').slice(0, 300)}${dueTxt}`.trim());
+      }
+    });
+    tx();
+    return ok({ id: Number(info.lastInsertRowid), notified: members.length });
   },
   { roles: ['teacher', 'admin'] },
 );

@@ -10,8 +10,10 @@ import { ThemeToggle } from '@/components/theme-provider';
 import { FullscreenToggle } from '@/components/fullscreen-provider';
 import { TokenRedirect } from '@/components/token-redirect';
 import { SCENARIOS } from '@/lib/ai/scenarios';
-import { getDb, safeJson } from '@/lib/db';
+import { getDb } from '@/lib/db';
+import { getFeatures, getSiteSettings } from '@/lib/settings';
 import { resolveSiteBrand } from '@/lib/site-brand';
+import { toPersianDigits } from '@/lib/persian';
 
 const FEATURES = [
   { icon: Eye, title: 'یادگیری تصویری و شهودی', desc: 'هر واژه با تصویر، تلفظ بومی و جملهٔ واقعی؛ بدون ترجمهٔ مستقیم، مثل یک کودک زبان یاد بگیری.', color: '#4562f0' },
@@ -30,9 +32,7 @@ const STEPS = [
 
 function pricingEnabled(): boolean {
   try {
-    const row = getDb().prepare(`SELECT value_json FROM settings WHERE key = 'features'`).get() as { value_json: string } | undefined;
-    const f = safeJson<{ showPricing?: boolean }>(row?.value_json, {});
-    return f.showPricing !== false;
+    return getFeatures(getDb()).showPricing !== false;
   } catch {
     return true;
   }
@@ -40,10 +40,38 @@ function pricingEnabled(): boolean {
 
 function siteBrand() {
   try {
-    const row = getDb().prepare(`SELECT value_json FROM settings WHERE key = 'site'`).get() as { value_json: string } | undefined;
-    return resolveSiteBrand(safeJson<Record<string, unknown>>(row?.value_json, {}));
+    return resolveSiteBrand(getSiteSettings(getDb()));
   } catch {
     return resolveSiteBrand(null);
+  }
+}
+
+/** Live content stats for the landing strip — real DB counts, never hard-coded. */
+function landingStats(): Array<{ v: string; l: string }> {
+  const round = (n: number) => (n >= 100 ? Math.floor(n / 10) * 10 : n);
+  try {
+    const db = getDb();
+    const count = (sql: string) => Number((db.prepare(sql).get() as { c: number }).c || 0);
+    const vocab = count(`SELECT COUNT(*) c FROM vocabulary`);
+    const lessons = count(`SELECT COUNT(*) c FROM lessons WHERE is_published = 1`);
+    const grammar = count(`SELECT COUNT(*) c FROM grammar_topics`);
+    const scenarios = SCENARIOS.length;
+    const learners = count(`SELECT COUNT(*) c FROM users WHERE role = 'student' AND status = 'active'`);
+    return [
+      { v: `${toPersianDigits(round(vocab))}+`, l: 'واژهٔ ساختاریافته با IPA و صدا' },
+      { v: toPersianDigits(lessons), l: 'درس تعاملی در ۶ سطح' },
+      { v: toPersianDigits(grammar), l: 'موضوع گرامر با توضیح فارسی' },
+      learners > 0
+        ? { v: `${toPersianDigits(learners)}+`, l: 'زبان‌آموز در حال یادگیری' }
+        : { v: toPersianDigits(scenarios), l: 'سناریوی مکالمهٔ واقعی با AI' },
+    ];
+  } catch {
+    return [
+      { v: '۳۰۰+', l: 'واژهٔ ساختاریافته با IPA و صدا' },
+      { v: '۵۲', l: 'درس تعاملی در ۶ سطح' },
+      { v: '۴۴', l: 'موضوع گرامر با توضیح فارسی' },
+      { v: '۱۱', l: 'سناریوی مکالمهٔ واقعی با AI' },
+    ];
   }
 }
 
@@ -52,6 +80,7 @@ export default async function LandingPage() {
   if (user) redirect('/dashboard');
   const showPricing = pricingEnabled();
   const brand = siteBrand();
+  const stats = landingStats();
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-[var(--bg)]">
@@ -144,12 +173,7 @@ export default async function LandingPage() {
         {/* stats strip */}
         <div className="mx-auto max-w-6xl px-4 pb-14 sm:px-6">
           <div className="grid grid-cols-2 gap-3 rounded-3xl border bg-[var(--bg-card)] p-4 shadow-card sm:grid-cols-4 sm:p-6">
-            {[
-              { v: '۳۰۰+', l: 'واژهٔ ساختاریافته با IPA و صدا' },
-              { v: '۵۲', l: 'درس تعاملی در ۶ سطح' },
-              { v: '۴۴', l: 'موضوع گرامر با توضیح فارسی' },
-              { v: '۱۱', l: 'سناریوی مکالمهٔ واقعی با AI' },
-            ].map((s) => (
+            {stats.map((s) => (
               <div key={s.l} className="text-center">
                 <p className="text-2xl font-black text-brand-600 dark:text-brand-300 sm:text-3xl">{s.v}</p>
                 <p className="mt-1 text-xs text-[var(--fg-muted)]">{s.l}</p>
