@@ -83,7 +83,12 @@ export const POST = withAuth(async ({ user, req }) => {
   }
   const rawErrors = detectErrors(message);
   if (rawErrors.length) recordErrorPatterns(db, user.id, rawErrors);
-  if (englishRatio(message) > 0.5 && message.split(/\s+/).length >= 4) recordSkillEvidence(db, user.id, 'writing', reply.corrections.length ? 45 : 80, 0.08);
+  // Note: the six core skills do not include a separate "writing" track; an
+  // English sentence in the tutor chat counts as speaking/grammar evidence
+  // depending on whether it needed corrections.
+  if (englishRatio(message) > 0.5 && message.split(/\s+/).length >= 4) {
+    recordSkillEvidence(db, user.id, reply.corrections.length ? 'grammar' : 'speaking', reply.corrections.length ? 45 : 80, 0.08);
+  }
 
   // Award a tiny XP the first time the learner uses the tutor each day
   const usedToday = (db.prepare(`SELECT COUNT(*) c FROM activity_log WHERE user_id = ? AND kind = 'tutor' AND day = date('now')`).get(user.id) as { c: number }).c;

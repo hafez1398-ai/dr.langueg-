@@ -1,6 +1,7 @@
 import { getDb, safeJson } from '@/lib/db';
 import { withAuth, ok } from '@/lib/api';
 import { getSkillLevels } from '@/lib/learning/engine';
+import { createPracticeSession } from '@/lib/learning/practice';
 import { shuffle } from '@/lib/utils';
 
 export const runtime = 'nodejs';
@@ -76,10 +77,16 @@ export const GET = withAuth(async ({ user, req }) => {
     };
   });
 
+  // Freeze the served question ids into a session so grading + completion are
+  // computed on the server from stored answers (never client-reported counts).
+  const sessionId = questions.length ? createPracticeSession(db, user.id, skill, questions.map((q) => Number(q.id))) : null;
+
   return ok({
     questions,
     skill,
     level,
     weakestSkill: weakest?.skill ?? null,
+    sessionId,
+    total: questions.length,
   });
 });

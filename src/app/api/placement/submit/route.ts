@@ -12,7 +12,12 @@ interface AnswerPayload {
   questionId: string;
   answerIndex?: number;
   text?: string;
-  score?: number; // client-side pronunciation score (0..100), re-validated here when transcript text is provided
+  /**
+   * Deprecated: previously accepted a client-computed pronunciation score.
+   * It is ignored on purpose — pronunciation is always re-scored here from
+   * the transcript against the target sentence (see docs/production-roadmap.md).
+   */
+  score?: number;
 }
 
 interface Body {
@@ -35,8 +40,6 @@ export const POST = withAuth(async ({ user, req }) => {
     if (!q) continue;
     let correct = false;
     let score: number | undefined;
-    let skill = q.stage === 'writing' ? 'grammar' : q.stage === 'pronunciation' ? 'pronunciation' : q.stage === 'conversation' ? 'speaking' : q.stage === 'listening' ? 'listening' : q.stage === 'reading' ? 'reading' : q.stage;
-
     if (q.stage === 'conversation') {
       if (q.id === 'pc1') {
         const r = scoreOpenAnswer(a.text || '', 6, ['name', 'from', 'am', 'is', 'student', 'work', 'live', 'my', 'i']);
@@ -54,10 +57,9 @@ export const POST = withAuth(async ({ user, req }) => {
         const s = scorePronunciation(target, transcript);
         score = s.score;
         correct = s.score >= 60;
-      } else if (typeof a.score === 'number') {
-        score = Math.max(0, Math.min(100, Math.round(a.score)));
-        correct = score >= 60;
       } else {
+        // No transcript → nothing was heard. A client-supplied score is never
+        // trusted (it used to let a caller claim a perfect pronunciation).
         score = 0; correct = false;
       }
     } else if (q.kind === 'build') {

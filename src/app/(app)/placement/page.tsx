@@ -32,7 +32,7 @@ interface SubmitResponse {
   activity: { xpAwarded: number; totalXp: number; streak: number } | null;
 }
 
-interface AnswerState { answerIndex?: number; text?: string; score?: number }
+interface AnswerState { answerIndex?: number; text?: string }
 
 const SKILL_FA: Record<string, string> = { vocab: 'واژگان', grammar: 'گرامر', reading: 'درک مطلب', listening: 'شنیداری', speaking: 'مکالمه', pronunciation: 'تلفظ', writing: 'نوشتاری' };
 
@@ -105,7 +105,7 @@ export default function PlacementPage() {
     try {
       const payload = PLACEMENT_QUESTIONS.map((q) => {
         const a = finalAnswers[q.id] || {};
-        return { questionId: q.id, answerIndex: a.answerIndex, text: a.text, score: a.score };
+        return { questionId: q.id, answerIndex: a.answerIndex, text: a.text };
       });
       const res = await apiPost<SubmitResponse>('/api/placement/submit', { sessionId, answers: payload });
       setResult({ result: res.result, activity: res.activity });
