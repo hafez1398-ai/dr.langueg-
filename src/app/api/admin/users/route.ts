@@ -24,7 +24,7 @@ export const GET = withAuth(
     const total = (db.prepare(`SELECT COUNT(*) c FROM users WHERE ${whereSql}`).get(...params) as { c: number }).c;
     const rows = db
       .prepare(
-        `SELECT u.id, u.name, u.email, u.role, u.level, u.plan, u.status, u.xp, u.streak, u.avatar_color, u.created_at,
+        `SELECT u.id, u.name, u.email, u.role, u.level, u.plan, u.status, u.xp, u.streak, u.avatar_color, u.created_at, u.daily_goal_minutes,
                 (SELECT COUNT(*) FROM lesson_progress lp WHERE lp.user_id = u.id AND lp.status = 'completed') completed_lessons,
                 (SELECT COUNT(*) FROM user_vocabulary uv WHERE uv.user_id = u.id) vocab_count
          FROM users u WHERE ${whereSql.replace(/(\b(role|status)\b)/g, 'u.$1')} ORDER BY u.created_at DESC LIMIT ? OFFSET ?`,
@@ -35,6 +35,7 @@ export const GET = withAuth(
       users: rows.map((u) => ({
         id: u.id, name: u.name, email: u.email, role: u.role, level: u.level, plan: u.plan, status: u.status, xp: u.xp, streak: u.streak,
         avatarColor: u.avatar_color, createdAt: u.created_at, completedLessons: u.completed_lessons, vocabCount: u.vocab_count,
+        dailyGoalMinutes: u.daily_goal_minutes,
       })),
       total, page, pages: Math.max(1, Math.ceil(total / pageSize)), pageSize,
     });

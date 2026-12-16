@@ -1,6 +1,6 @@
 import { getDb, todayStr } from '@/lib/db';
 import { withAuth, ok } from '@/lib/api';
-import { aiConfig } from '@/lib/ai/provider';
+import { publicAiConfig } from '@/lib/ai/provider';
 
 export const runtime = 'nodejs';
 
@@ -62,11 +62,11 @@ export const GET = withAuth(async () => {
     // Never expose raw API keys here — only the resolved provider status.
     // (The detailed, still key-free view lives in GET /api/admin/ai.)
     ai: (() => {
-      const cfg = aiConfig();
+      const cfg = publicAiConfig();
       return {
         provider: cfg.provider,
         configured: cfg.configured,
-        model: cfg.provider === 'anthropic' ? cfg.anthropicModel : cfg.provider === 'local' ? 'lingua-rule-engine' : cfg.openaiModel,
+        model: cfg.model,
       };
     })(),
   });

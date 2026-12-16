@@ -95,8 +95,8 @@ Next.js 15 (App Router) + React 19 + TypeScript + Tailwind + SQLite (better-sqli
 | احراز هویت و نقش‌ها | ✅ پایدار | JWT + کوکی/Bearer، bcrypt، ۴۰۳/۴۰۱ تست‌شده |
 | موتور یادگیری (SRS/EMA/سطح/برنامه) | ✅ پایدار | ۸۷ تست Vitest سبز |
 | یکپارچگی ارزشیابی (M1) | ✅ تکمیل شد | نمره‌دهی سمت سرور برای درس/تمرین/مرور واژگان/تعیین سطح؛ حذف کلید پاسخ از پاسخ‌های GET؛ حذف نشت کلید API از `/api/admin/stats`؛ مهاجرت نسخه‌دار DB (user_version)؛ ۵۱/۵۱ تست API زنده + ۱۶/۱۶ تست مرورگر |
-| پنل مدیر | 🔄 در M2 | — |
-| پرچم قابلیت‌ها و طرح‌ها | 🔄 در M2 | — |
+| پنل مدیر (M2) | ✅ تکمیل شد | CRUD کامل گرامر/داستان/تلفظ/واژگان + ویرایشگر بخش‌های درس (۹ نوع) + کاربران (جزئیات/رمز/اعلان/ابطال نشست) + اعلان گروهی + طرح‌ها + ساخت/حذف دوره/واحد/درس؛ ۱۰۹/۱۰۹ API + ۲۸/۲۸ مرورگر |
+| پرچم قابلیت‌ها و طرح‌ها (M2) | ✅ تکمیل شد | اعمال سراسری در `withAuth` (۴۰۳ + ۵۰۳ حالت تعمیر)؛ سهمیه‌های AI/مکالمه بر اساس طرح (free/pro/premium × ضریب) با احترام به انقضای طرح |
 | صفحهٔ اصلی/تعرفه/خطاها/سلامت | 🔄 در M3 | — |
 | تست و تأیید نهایی | ⏳ M4 | — |
 
@@ -116,3 +116,19 @@ Next.js 15 (App Router) + React 19 + TypeScript + Tailwind + SQLite (better-sqli
 - `src/lib/db/migrate.ts`: مهاجرت‌های نسخه‌دار (`PRAGMA user_version`) که هنگام باز شدن DB اجرا می‌شوند؛ v1 جدول‌های نمره‌دهی، v2 ستون `is_custom` برای محتوای مدیر، v3 `lesson_sections.updated_at`.
 - تست‌ها: `tests/grading.test.ts` (۱۵ تست جدید؛ کل Vitest: ۸۷ سبز)، `tsc` بدون خطا، build موفق، `/tmp/e2e-grading.mjs` ۵۱/۵۱، `/tmp/e2e-grading-ui.mjs` ۱۶/۱۶.
 - **محدودیت صادقانه:** تشخیص گفتار (STT) در مرورگر انجام می‌شود؛ سرور فقط «متن شنیده‌شده» را می‌سنجد. برای اثبات کامل صوتی، اتصال STT سمت سرور (Whisper و…) لازم است — به‌عنوان گزینهٔ آینده ثبت شد.
+
+### M2 — کنترل کامل سیستم آموزشی (پنل مدیر) ✅ تکمیل شد (۲۰۲۶-۱۲-۱۶)
+- **پرچم قابلیت‌ها واقعاً اعمال شد:** `src/lib/api.ts` (`guardRequestPath`) در هر درخواست احراز هویت‌شده: `aiTutor→/api/tutor`، `conversationLab→/api/conversation`، `pronunciationLab→/api/pronunciation`، `stories→/api/stories`، `classes→/api/classes`. خاموش بودن پرچم ⇒ ۴۰۳ برای همهٔ نقش‌ها به‌جز مدیر؛ حالت تعمیر ⇒ ۵۰۳ برای APIهای زبان‌آموز (قبلاً فقط صفحهٔ layout را می‌بست). `site-config` هم‌اکنون از همان `src/lib/settings.ts` می‌خواند.
+- **سهمیه‌های طرح‌محور:** `getEntitlements` در `src/lib/settings.ts` — `limits` پایهٔ طرح رایگان است و طرح‌های `pro`/`premium` ضریب می‌گیرند (پیام معلم هوشمند ×۳/×۱۰، جلسهٔ مکالمه ×۳/×۶، مکالمهٔ هم‌زمان ×۲/×۴)؛ طرح منقضی شده (`plan_expires_at`) خودکار به رایگان برمی‌گردد.
+- **تنظیمات merge-safe + validate شده:** `PUT /api/admin/settings` با zod (strict) فقط فیلدهای شناخته‌شده را می‌نویسد و بقیه را حفظ می‌کند (قبلاً کل شیء `site` بازنویسی می‌شد و اعلان/عنوان را پاک می‌کرد)؛ همگام‌سازی `maintenanceMode ⇄ maintenance`؛ ابطال مقادیر خارج از بازه (۴۰۰).
+- **CMS کامل:** `src/lib/cms.ts` (zod برای واژگان/گرامر/داستان/تلفظ + `validateSections` برای ۹ نوع بخش درس با بررسی بازهٔ `answerIndex` و تطابق `tokens/answer`). `POST /api/admin/content`: `create|update|delete|toggle|get` برای هر چهار نوع + پرسش‌های گرامر با حفظ id برای تاریخچهٔ `question_attempts`. UI: مودال‌های ساخت/ویرایش/حذف برای گرامر (ویرایشگر سؤال‌ها)، داستان (پاراگراف/سؤال/انتشار) و تلفظ.
+- **ویرایشگر بخش‌های درس:** `GET /api/admin/courses?lessonId=` (بخش‌ها + متادیتای ۹ نوع) + `POST {action:'update-sections'}` (حفظ id بخش‌ها، حذف/افزودن/جابه‌جایی، flag شدن درس به‌عنوان `is_custom`) + UI `src/components/admin/section-editor.tsx` با فرم پویا برای هر نوع + حالت JSON خام. ساخت/حذف دوره و واحد هم اضافه شد (`create-course`, `toggle-course`, `toggle-unit`, `delete-unit`, `delete-course` با حذف آبشاری امن).
+- **کاربران:** `GET /api/admin/users/[id]` (جزئیات کامل: مهارت‌ها، درس‌ها، تلاش‌های نمره‌دهی‌شدهٔ سرور، گرامر، واژگان، داستان‌ها، کلاس‌ها، فعالیت)؛ `POST` با `reset-password` (policies موجود، افزایش `token_version` ⇒ باطل شدن همهٔ نشست‌ها)، `notify` (اعلان مستقیم)، `revoke-sessions`. UI: مودال پروندهٔ کاربر با ۴ تب + ۳ اقدام. باگ `dailyGoalMinutes` که همیشه به ۱۵ ریست می‌شد رفع شد (فقط در صورت تغییر ارسال می‌شود).
+- **اعلان گروهی:** `GET/POST /api/admin/notifications` (مخاطب: همه/زبان‌آموزان/معلم‌ها؛ تاریخچهٔ گروه‌بندی‌شده) + تب جدید «اعلان سراسری» در `/admin/classes`.
+- **طرح‌ها:** ویرایش امکانات طرح در UI + اعتبارسنجی `PUT /api/admin/plans` (قیمت/مدت/نام/امکانات) + audit.
+- **جلوگیری از نشت کلید:** `publicAiConfig()` در `src/lib/ai/provider.ts`؛ `/api/admin/ai` و `/api/admin/stats` دیگر `anchropicBase`/`baseConfigured` هم برنمی‌گردانند (تست regex روی خروجی).
+- **seed غیرمخرب:** `seedContent` از `INSERT OR REPLACE` (که با CASCADE پیشرفت زبان‌آموز و نشان‌ها را پاک می‌کرد) به UPSERT تغییر کرد و ردیف‌های `is_custom=1` را دست نمی‌زند (یافتهٔ F ممیزی بسته شد). مهاجرت v4 (`questions.is_custom`)، v5 (`users.token_version`)، v6 (`vocabulary.is_custom` — روی DBهایی که v2 را قبل از افزودن این ستون اجرا کرده بودند).
+- **ابزارهای امنیتی/کیفی:** `token_version` در JWT (`tv` claim) و بررسی در `getUserFromToken`؛ `createMemoryDb()` حالا مهاجرت‌ها را هم اجرا می‌کند؛ حذف `src/lib/feature-guard.ts` مرده.
+- تست‌ها: Vitest **۱۰۶/۱۰۶** (۹ فایل؛ `cms.test.ts` ۹، `guards.test.ts` ۴، `settings-seed.test.ts` ۶ جدید)، `tsc` بدون خطا، build موفق.
+- E2E زنده (سرور بازسازی‌شده، DB واقعی): `/tmp/e2e-m2.mjs` **۱۰۹/۱۰۹** (مرز نقش‌ها، merge/validation تنظیمات، ۴۰۳ پرچم‌ها، ۵۰۳ تعمیر، سهمیهٔ طرح‌ها، CMS گرامر/داستان/تلفظ/واژگان، ویرایشگر بخش‌ها، ساختار دوره/واحد/درس، جزئیات/رمز/ابطال نشست، اعلان گروهی، طرح‌ها، نبود نشت کلید) و `/tmp/e2e-m2-ui.mjs` **۲۸/۲۸** مرورگر (تب‌ها و مودال‌های CMS، ویرایشگر بخش‌ها، مودال پروندهٔ کاربر با ۴ تب، تب اعلان، ویرایش امکانات طرح، مدیریت بدون خطای صفحه). رگرسیون M1: `e2e-grading.mjs` ۵۱/۵۱ و `e2e-grading-ui.mjs` ۱۶/۱۶.
+- **محدودیت صادقانه:** حذف یک سؤال گرامری یا بازسازی بخش‌های یک درس، رکوردهای قبلی `question_attempts`/تلاش‌های در جریان را حذف/بی‌اعتبار می‌کند (تاریخچهٔ نمرهٔ دروس تکمیل‌شده در `lesson_attempts.result_json` حفظ می‌شود). پرداخت آنلاین/درگاه همچنان وجود ندارد (فعال‌سازی دستی طرح توسط مدیر).

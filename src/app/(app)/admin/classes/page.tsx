@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import { GraduationCap, Plus, Users, ClipboardList, Copy, Check, Save, CreditCard, BookOpen } from 'lucide-react';
+import { GraduationCap, Plus, Users, ClipboardList, Copy, Check, Save, CreditCard, BookOpen, Megaphone, Send, Trash2, X } from 'lucide-react';
 import { apiGet, apiPost, apiPut } from '@/lib/client-api';
 import { useToast } from '@/components/toast';
 import { PageHeader, Spinner, Modal, Tabs, LevelBadge, EmptyState } from '@/components/ui';
@@ -12,7 +12,9 @@ interface ClassRow { id: number; name: string; description: string; level: strin
 interface TeacherOpt { id: number; name: string; email: string }
 interface PlanRow { id: string; nameFa: string; priceToman: number; durationDays: number; features: string[]; sortOrder: number }
 
-type TabId = 'classes' | 'plans';
+type TabId = 'classes' | 'plans' | 'broadcast';
+
+interface BroadcastRow { titleFa: string; bodyFa: string; recipients: number; createdAt: string }
 
 export default function AdminClassesPage() {
   const { success, error: toastError } = useToast();
@@ -26,8 +28,14 @@ export default function AdminClassesPage() {
   const [classForm, setClassForm] = useState({ name: '', description: '', level: 'A1', teacherId: '' });
   const [creating, setCreating] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
-  const [planEdits, setPlanEdits] = useState<Record<string, { priceToman: number; durationDays: number; nameFa: string }>>({});
+  const [planEdits, setPlanEdits] = useState<Record<string, { priceToman: number; durationDays: number; nameFa: string; features: string[] }>>({});
   const [savingPlan, setSavingPlan] = useState<string | null>(null);
+  const [broadcasts, setBroadcasts] = useState<BroadcastRow[]>([]);
+  const [totalUsers, setTotalUsers] = useState(0);
+  const [bTitle, setBTitle] = useState('');
+  const [bBody, setBBody] = useState('');
+  const [bAudience, setBAudience] = useState<'all' | 'students' | 'teachers'>('all');
+  const [sendingBroadcast, setSendingBroadcast] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -39,9 +47,12 @@ export default function AdminClassesPage() {
       setTeachers(c.teachers);
       setPlans(p.plans);
       setDistribution(p.distribution);
-      const edits: Record<string, { priceToman: number; durationDays: number; nameFa: string }> = {};
-      p.plans.forEach((pl) => { edits[pl.id] = { priceToman: pl.priceToman, durationDays: pl.durationDays, nameFa: pl.nameFa }; });
+      const edits: Record<string, { priceToman: number; durationDays: number; nameFa: string; features: string[] }> = {};
+      p.plans.forEach((pl) => { edits[pl.id] = { priceToman: pl.priceToman, durationDays: pl.durationDays, nameFa: pl.nameFa, features: [...pl.features] }; });
       setPlanEdits(edits);
+      const b = await apiGet<{ broadcasts: BroadcastRow[]; totalUsers: number }>('/api/admin/notifications');
+      setBroadcasts(b.broadcasts);
+      setTotalUsers(b.totalUsers);
     } catch (e) {
       toastError('خطا', e instanceof Error ? e.message : '');
     } finally {
@@ -79,7 +90,8 @@ export default function AdminClassesPage() {
     if (!e) return;
     setSavingPlan(id);
     try {
-      await apiPut('/api/admin/plans', { id, nameFa: e.nameFa, priceToman: e.priceToman, durationDays: e.durationDays });
+      const features = e.features.map((f) => f.trim()).filter(Boolean);
+      await apiPut('/api/admin/plans', { id, nameFa: e.nameFa, priceToman: e.priceToman, durationDays: e.durationDays, features });
       success('طرح به‌روز شد', 'قیمت‌گذاری در صفحهٔ تعرفه‌ها اعمال شد.');
       await load();
     } catch (err) {
@@ -87,6 +99,19 @@ export default function AdminClassesPage() {
     } finally {
       setSavingPlan(null);
     }
+  };
+
+  const sendBroadcast = async () => {
+    if (bTitle.trim().length < 2 || bBody.trim().length < 2) { toastError('ناقص', 'عنوان و متن اعلان الزامی است.'); return; }
+    if (!confirm(`اعلان برای ${bAudience === 'all' ? 'همهٔ کاربران فعال' : bAudience === 'students' ? 'همهٔ زبان‌آموزان' : 'همهٔ معلم‌ها'} ارسال شود؟`)) return;
+    setSendingBroadcast(true);
+    try {
+      const res = await apiPost<{ sent: number }>('/api/admin/notifications', { titleFa: bTitle.trim(), bodyFa: bBody.trim(), audience: bAudience });
+      success('اعلان ارسال شد', `برای ${toPersianDigits(res.sent)} کاربر`);
+      setBTitle(''); setBBody('');
+      await load();
+    } catch (e) { toastError('خطا', e instanceof Error ? e.message : ''); }
+    finally { setSendingBroadcast(false); }
   };
 
   if (loading) return <div className="grid min-h-[50vh] place-items-center"><Spinner className="h-8 w-8 text-brand-500" /></div>;
@@ -103,7 +128,7 @@ export default function AdminClassesPage() {
       />
 
       <div className="mb-5">
-        <Tabs tabs={[{ id: 'classes' as TabId, label: 'کلاس‌ها', icon: <Users className="h-4 w-4" /> }, { id: 'plans' as TabId, label: 'طرح‌های اشتراک', icon: <CreditCard className="h-4 w-4" /> }]} value={tab} onChange={setTab} />
+        <Tabs tabs={[{ id: 'classes' as TabId, label: 'کلاس‌ها', icon: <Users className="h-4 w-4" /> }, { id: 'plans' as TabId, label: 'طرح‌های اشتراک', icon: <CreditCard className="h-4 w-4" /> }, { id: 'broadcast' as TabId, label: 'اعلان سراسری', icon: <Megaphone className="h-4 w-4" /> }]} value={tab} onChange={setTab} />
       </div>
 
       {tab === 'classes' ? (
@@ -134,6 +159,46 @@ export default function AdminClassesPage() {
             ))}
           </div>
         )
+      ) : tab === 'broadcast' ? (
+        <div className="space-y-4">
+          <div className="card space-y-3 p-4">
+            <h3 className="flex items-center gap-2 text-sm font-bold"><Megaphone className="h-4 w-4 text-brand-500" /> ارسال اعلان درون‌برنامه‌ای</h3>
+            <p className="text-[11px] leading-6 text-[var(--fg-muted)]">اعلان برای کاربران فعال در بخش «اعلان‌ها»ی حساب آن‌ها نمایش داده می‌شود. تعداد کاربران فعال: {toPersianDigits(totalUsers)}</p>
+            <div>
+              <label className="label">مخاطب</label>
+              <select value={bAudience} onChange={(e) => setBAudience(e.target.value as 'all' | 'students' | 'teachers')} className="input">
+                <option value="all">همهٔ کاربران فعال</option>
+                <option value="students">فقط زبان‌آموزان</option>
+                <option value="teachers">فقط معلم‌ها</option>
+              </select>
+            </div>
+            <div>
+              <label className="label">عنوان *</label>
+              <input value={bTitle} onChange={(e) => setBTitle(e.target.value)} className="input" maxLength={120} placeholder="مثلاً به‌روزرسانی برنامهٔ هفتگی" />
+            </div>
+            <div>
+              <label className="label">متن *</label>
+              <textarea value={bBody} onChange={(e) => setBBody(e.target.value)} rows={3} className="input resize-none" maxLength={600} placeholder="متن اعلان…" />
+            </div>
+            <button onClick={sendBroadcast} disabled={sendingBroadcast} className="btn-primary">
+              {sendingBroadcast ? <Spinner className="h-4 w-4" /> : <Send className="h-4 w-4" />} ارسال اعلان
+            </button>
+          </div>
+          <div className="card overflow-hidden">
+            <p className="border-b bg-[var(--bg-soft)] px-4 py-2.5 text-xs font-bold">اعلان‌های اخیر</p>
+            <div className="divide-y">
+              {broadcasts.length === 0 ? <p className="p-5 text-center text-[11px] text-[var(--fg-muted)]">هنوز اعلانی ارسال نشده است.</p> : broadcasts.map((b, i) => (
+                <div key={i} className="px-4 py-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold">{b.titleFa}</p>
+                    <span className="text-[10px] text-[var(--fg-subtle)]">{formatFaDate(b.createdAt, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {toPersianDigits(b.recipients)} گیرنده</span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-[var(--fg-muted)]">{b.bodyFa}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       ) : (
         <div className="space-y-4">
           <div className="card flex flex-wrap items-center gap-3 p-4 text-xs">
@@ -144,7 +209,7 @@ export default function AdminClassesPage() {
           </div>
           <div className="grid gap-4 lg:grid-cols-3">
             {plans.map((p) => {
-              const e = planEdits[p.id] || { priceToman: p.priceToman, durationDays: p.durationDays, nameFa: p.nameFa };
+              const e = planEdits[p.id] || { priceToman: p.priceToman, durationDays: p.durationDays, nameFa: p.nameFa, features: [...p.features] };
               return (
                 <div key={p.id} className="card p-5">
                   <div className="mb-3 flex items-center justify-between">
@@ -168,8 +233,18 @@ export default function AdminClassesPage() {
                     </div>
                   </div>
                   <div className="mt-3 space-y-1.5 rounded-xl bg-[var(--bg-soft)] p-3">
-                    <p className="mb-1 flex items-center gap-1 text-[11px] font-bold text-[var(--fg-muted)]"><BookOpen className="h-3 w-3" /> امکانات طرح</p>
-                    {p.features.map((f, i) => <p key={i} className="text-[11px] leading-5 text-[var(--fg-muted)]">✓ {f}</p>)}
+                    <div className="mb-1 flex items-center justify-between">
+                      <p className="flex items-center gap-1 text-[11px] font-bold text-[var(--fg-muted)]"><BookOpen className="h-3 w-3" /> امکانات طرح</p>
+                      <button type="button" onClick={() => setPlanEdits((prev) => ({ ...prev, [p.id]: { ...e, features: [...e.features, ''] } }))} className="grid h-6 w-6 place-items-center rounded-md bg-[var(--bg)] text-brand-600 dark:text-brand-300" title="افزودن امکان"><Plus className="h-3 w-3" /></button>
+                    </div>
+                    {e.features.map((f, i) => (
+                      <div key={i} className="flex items-center gap-1.5">
+                        <span className="text-[11px] text-[var(--fg-muted)]">✓</span>
+                        <input value={f} onChange={(ev) => setPlanEdits((prev) => ({ ...prev, [p.id]: { ...e, features: e.features.map((x, xi) => (xi === i ? ev.target.value : x)) } }))} className="input h-8 flex-1 py-1 text-[11px]" placeholder="امکان طرح" />
+                        <button type="button" onClick={() => setPlanEdits((prev) => ({ ...prev, [p.id]: { ...e, features: e.features.filter((_, xi) => xi !== i) } }))} className="grid h-6 w-6 place-items-center rounded-md bg-rose-500/10 text-rose-500"><Trash2 className="h-3 w-3" /></button>
+                      </div>
+                    ))}
+                    {e.features.length === 0 ? <p className="text-[11px] text-[var(--fg-subtle)]">امکانی ثبت نشده — با + اضافه کن.</p> : null}
                   </div>
                   <button onClick={() => savePlan(p.id)} disabled={savingPlan === p.id} className="btn-primary mt-4 w-full">
                     {savingPlan === p.id ? <Spinner className="h-4 w-4" /> : <Save className="h-4 w-4" />} ذخیرهٔ طرح

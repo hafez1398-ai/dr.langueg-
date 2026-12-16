@@ -82,6 +82,18 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 6,
+    name: 'vocabulary.is_custom (admin-created vocabulary survives db:seed)',
+    up: (db) => {
+      // v2 originally shipped without vocabulary.is_custom, so databases that
+      // migrated before the addition still lack the column even though the
+      // seed upsert relies on it. Add it idempotently here.
+      if (!columnExists(db, 'vocabulary', 'is_custom')) {
+        db.exec(`ALTER TABLE vocabulary ADD COLUMN is_custom INTEGER NOT NULL DEFAULT 0`);
+      }
+    },
+  },
 ];
 
 /** Apply schema + pending migrations (idempotent). Called on DB open and by `npm run db:migrate`. */

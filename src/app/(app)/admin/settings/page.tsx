@@ -21,6 +21,11 @@ const ACTION_FA: Record<string, string> = {
   'settings.update': 'تغییر تنظیمات', 'user.update': 'ویرایش کاربر', 'content.create': 'ایجاد محتوای واژگان', 'content.update': 'ویرایش محتوا',
   'content.delete': 'حذف محتوا', 'content.toggle': 'تغییر انتشار داستان', 'content.update-course': 'ویرایش دوره', 'content.update-unit': 'ویرایش واحد',
   'content.update-lesson': 'ویرایش درس', 'content.toggle-lesson': 'تغییر انتشار درس', 'content.create-unit': 'ایجاد واحد', 'content.create-lesson': 'ایجاد درس', 'content.delete-lesson': 'حذف درس',
+  'content.course.create': 'ایجاد دوره', 'content.unit.create': 'ایجاد واحد', 'content.lesson.create': 'ایجاد درس', 'content.lesson.sections': 'ویرایش بخش‌های درس',
+  'content.toggle-course': 'تغییر انتشار دوره', 'content.toggle-unit': 'تغییر انتشار واحد', 'content.grammar.create': 'ایجاد گرامر', 'content.grammar.update': 'ویرایش گرامر',
+  'content.story.create': 'ایجاد داستان', 'content.story.delete': 'حذف داستان', 'content.pronunciation.create': 'ایجاد تمرین تلفظ', 'content.pronunciation.delete': 'حذف تمرین تلفظ',
+  'user.reset_password': 'بازنشانی رمز عبور', 'user.notify': 'ارسال اعلان به کاربر', 'user.revoke_sessions': 'باطل‌سازی نشست‌های کاربر',
+  'notifications.broadcast': 'ارسال اعلان سراسری', 'plan.update': 'ویرایش طرح اشتراک',
 };
 
 export default function AdminSettingsPage() {

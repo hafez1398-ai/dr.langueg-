@@ -75,6 +75,19 @@ export function aiConfig() {
   };
 }
 
+/**
+ * Safe subset of `aiConfig()` for admin UI responses — never includes API keys
+ * or raw base URLs, only what the dashboard needs to display status.
+ */
+export function publicAiConfig() {
+  const cfg = aiConfig();
+  return {
+    provider: cfg.provider,
+    configured: cfg.configured,
+    model: cfg.provider === 'anthropic' ? cfg.anthropicModel : cfg.provider === 'local' ? 'lingua-rule-engine' : cfg.openaiModel,
+  };
+}
+
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 30_000): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

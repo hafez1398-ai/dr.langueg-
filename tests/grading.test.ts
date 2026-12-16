@@ -289,6 +289,11 @@ describe('database migrations', () => {
     expect(() => db.prepare(`SELECT COUNT(*) c FROM lesson_attempts`).get()).not.toThrow();
     const cols = db.prepare(`PRAGMA table_info(lessons)`).all() as Array<{ name: string }>;
     expect(cols.some((c) => c.name === 'is_custom')).toBe(true);
+    // M2 additions: admin-created vocabulary flag + session-revocation counter
+    const vocabCols = db.prepare(`PRAGMA table_info(vocabulary)`).all() as Array<{ name: string }>;
+    expect(vocabCols.some((c) => c.name === 'is_custom')).toBe(true);
+    const userCols = db.prepare(`PRAGMA table_info(users)`).all() as Array<{ name: string }>;
+    expect(userCols.some((c) => c.name === 'token_version')).toBe(true);
   });
 });
 

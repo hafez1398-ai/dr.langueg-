@@ -14,7 +14,7 @@ export const GET = withAuth<{ id: string }>(
     const u = db.prepare(`SELECT * FROM users WHERE id = ?`).get(id) as Record<string, unknown> | undefined;
     if (!u) return fail('کاربر پیدا نشد.', 404);
     const profile = db.prepare(`SELECT * FROM profiles WHERE user_id = ?`).get(id) as Record<string, unknown> | undefined;
-    const skills = db.prepare(`SELECT skill, score, level, last_evidence_at FROM user_skill_levels WHERE user_id = ?`).all(id) as Array<Record<string, unknown>>;
+    const skills = db.prepare(`SELECT skill, score, level, updated_at FROM user_skill_levels WHERE user_id = ?`).all(id) as Array<Record<string, unknown>>;
     const lessons = db.prepare(
       `SELECT lp.lesson_id, lp.status, lp.progress, lp.score, lp.attempts, lp.time_spent_sec, lp.completed_at, l.title_fa
        FROM lesson_progress lp LEFT JOIN lessons l ON l.id = lp.lesson_id WHERE lp.user_id = ? ORDER BY lp.updated_at DESC LIMIT 40`,
@@ -23,10 +23,19 @@ export const GET = withAuth<{ id: string }>(
       `SELECT COUNT(*) total, SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) completed, COALESCE(AVG(score), 0) avg_score
        FROM lesson_progress WHERE user_id = ?`,
     ).get(id) as { total: number; completed: number | null; avg_score: number };
-    const attempts = db.prepare(
-      `SELECT la.id, la.lesson_id, la.status, la.score, la.correct_count, la.total_graded, la.started_at, la.completed_at, l.title_fa
-       FROM lesson_attempts la LEFT JOIN lessons l ON l.id = la.lesson_id WHERE la.user_id = ? ORDER BY la.started_at DESC LIMIT 15`,
+    const attemptRows = db.prepare(
+      `SELECT la.id, la.lesson_id, la.score, la.grade_json, la.result_json, la.created_at, la.completed_at, l.title_fa
+       FROM lesson_attempts la LEFT JOIN lessons l ON l.id = la.lesson_id WHERE la.user_id = ? ORDER BY la.created_at DESC LIMIT 15`,
     ).all(id) as Array<Record<string, unknown>>;
+    const attempts = attemptRows.map((a) => {
+      const grade = safeJson<{ answered?: number; totalGraded?: number; results?: Array<{ correct?: boolean }> } | null>(String(a.grade_json || 'null'), null);
+      const correctCount = grade && Array.isArray(grade.results) ? grade.results.filter((r) => r && r.correct).length : 0;
+      return {
+        id: a.id, lessonId: a.lesson_id, titleFa: a.title_fa, score: Number(a.score || 0),
+        correctCount, totalGraded: Number(grade?.totalGraded ?? 0), answered: Number(grade?.answered ?? 0),
+        status: a.completed_at ? 'completed' : 'open', startedAt: a.created_at, completedAt: a.completed_at,
+      };
+    });
     const vocabStats = db.prepare(
       `SELECT COUNT(*) total, SUM(CASE WHEN status = 'mastered' THEN 1 ELSE 0 END) mastered,
               SUM(CASE WHEN status = 'review' THEN 1 ELSE 0 END) review_count,
@@ -50,14 +59,14 @@ export const GET = withAuth<{ id: string }>(
         dailyGoalMinutes: u.daily_goal_minutes, avatarColor: u.avatar_color, createdAt: u.created_at, lastActiveDate: u.last_active_date,
       },
       profile: profile ? { nativeLanguage: profile.native_language, learningGoal: profile.learning_goal, interests: profile.interests, occupation: profile.occupation, weeklyHours: profile.weekly_hours, onboardingCompleted: Boolean(profile.onboarding_completed) } : null,
-      skills: skills.map((s) => ({ skill: s.skill, score: s.score, level: s.level, lastEvidenceAt: s.last_evidence_at })),
+      skills: skills.map((s) => ({ skill: s.skill, score: s.score, level: s.level, lastEvidenceAt: s.updated_at })),
       stats: {
         lessons: { total: lessonStats.total, completed: lessonStats.completed ?? 0, avgScore: Math.round(lessonStats.avg_score || 0) },
         vocab: { total: vocabStats.total, mastered: vocabStats.mastered ?? 0, review: vocabStats.review_count ?? 0, learning: vocabStats.learning_count ?? 0 },
         stories: { total: storyStats.total, completed: storyStats.completed ?? 0, bestScore: storyStats.best_score ?? 0 },
       },
       lessons: lessons.map((l) => ({ lessonId: l.lesson_id, titleFa: l.title_fa, status: l.status, progress: l.progress, score: l.score, attempts: l.attempts, timeSpentSec: l.time_spent_sec, completedAt: l.completed_at })),
-      attempts: attempts.map((a) => ({ id: a.id, lessonId: a.lesson_id, titleFa: a.title_fa, status: a.status, score: a.score, correctCount: a.correct_count, totalGraded: a.total_graded, startedAt: a.started_at, completedAt: a.completed_at })),
+      attempts,
       grammar: grammar.map((g) => ({ titleFa: g.title_fa, slug: g.slug, mastery: g.mastery, attempts: g.attempts, correct: g.correct, status: g.status })),
       classes: classes.map((c) => ({ id: c.id, name: c.name, level: c.level, inviteCode: c.invite_code })),
       activity: activity.map((a) => ({ kind: a.kind, labelFa: a.label_fa, xp: a.xp, minutes: a.minutes, score: a.score, day: a.day, createdAt: a.created_at })),
