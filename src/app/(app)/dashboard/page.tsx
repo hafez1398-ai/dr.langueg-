@@ -19,10 +19,19 @@ interface PlanItem {
   id: string; kind: string; titleFa: string; subtitleFa: string; href: string; minutes: number; xp: number;
   priority: string; reasonFa: string; count?: number;
 }
+interface LevelRequirement { id: string; labelFa: string; met: boolean; have: number; need: number; unitFa: string }
+interface LevelAssessmentData {
+  currentLevel: string; baselineLevel: string; proposedLevel: string;
+  nextLevel: string | null; readyForNext: boolean; overall: number;
+  skillsOkCount: number; skillsTotal: number;
+  requirements: LevelRequirement[];
+  evidence: { points: number; activeDays: number; recentAccuracy: number; accuracySample: number };
+}
 interface DashboardData {
   user: { id: number; name: string; level: string; xp: number; streak: number; longest_streak: number; daily_goal_minutes: number; plan: string };
   levelMeta: { fa: string; en: string; color: string; descFa: string };
   progressPercent: number;
+  levelAssessment: LevelAssessmentData;
   readiness: { ready: boolean; nextLevel: string | null; overall: number; gaps: Array<{ skill: string; score: number; required: number; gap: number }> };
   skills: Array<{ skill: string; score: number; level: string }>;
   stats: { vocabLearning: number; vocabReview: number; vocabMastered: number; vocabDue: number; lessonsCompleted: number; conversations: number; storiesCompleted: number; pronunciationAttempts: number; accuracy: number; totalMinutes: number; activeDays: number };
@@ -81,7 +90,7 @@ export default function DashboardPage() {
   }
   if (!data) return <DashboardSkeleton />;
 
-  const { user, levelMeta, stats, plan, skills, readiness } = data;
+  const { user, levelMeta, stats, plan, skills, readiness, levelAssessment } = data;
   const completedSet = new Set(plan.completed);
   const doneCount = plan.items.filter((i) => completedSet.has(i.id)).length;
   const levelIdx = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].indexOf(user.level);
@@ -164,6 +173,32 @@ export default function DashboardPage() {
             );
           })}
         </div>
+
+        {levelAssessment?.nextLevel ? (
+          <div className="mt-4 border-t pt-4">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-bold">شرایط ارتقا به سطح {levelAssessment.nextLevel}</p>
+              <span className="text-[11px] text-[var(--fg-muted)]">
+                {toPersianDigits(levelAssessment.requirements.filter((r) => r.met).length)} از {toPersianDigits(levelAssessment.requirements.length)} شرط کامل است
+              </span>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+              {levelAssessment.requirements.map((r) => (
+                <div key={r.id} className={`rounded-xl p-2.5 text-[11px] ${r.met ? 'bg-accent-500/10' : 'bg-[var(--bg-soft)]'}`}>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-bold">{r.labelFa}</span>
+                    {r.met ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-accent-500" /> : <Circle className="h-3.5 w-3.5 shrink-0 text-[var(--fg-subtle)]" />}
+                  </div>
+                  <p className="mt-1 text-[var(--fg-muted)]">{toPersianDigits(r.have)} از {toPersianDigits(r.need)} {r.unitFa}</p>
+                  <ProgressBar value={r.need ? Math.min(100, (r.have / r.need) * 100) : 100} className="mt-1.5 h-1" color={r.met ? 'linear-gradient(90deg,#12b98f,#0ea5e9)' : undefined} />
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 text-[11px] leading-5 text-[var(--fg-subtle)]">
+              سطح با تمرین واقعی بالا می‌رود: تسلط بر همهٔ مهارت‌ها، {toPersianDigits(levelAssessment.requirements.find((r) => r.id === 'evidence')?.need ?? 0)} امتیاز شواهد تمرین، روزهای فعال و درس‌های سطح فعلی باید کامل شوند. با کم‌کاری هم سطح پایین می‌آید.
+            </p>
+          </div>
+        ) : null}
       </section>
 
       {/* Dip alert */}

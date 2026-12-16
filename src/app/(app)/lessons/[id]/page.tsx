@@ -30,7 +30,8 @@ interface SectionResult { kind: string; correct?: boolean; score?: number }
 
 interface CompleteResult {
   score: number; bestScore: number; firstCompletion: boolean; xpAwarded: number; totalXp: number; streak: number;
-  leveledUp: boolean; newAchievements: Array<{ id: string; title_fa: string; description_fa: string; icon: string; xp: number }>;
+  leveledUp: boolean; levelDown?: boolean; level?: string;
+  newAchievements: Array<{ id: string; title_fa: string; description_fa: string; icon: string; xp: number }>;
   vocabAdded: number; nextLesson: { id: string; title_fa: string } | null;
 }
 
@@ -156,7 +157,8 @@ export default function LessonPlayerPage() {
               <span className="badge bg-orange-500/10 text-orange-600 dark:text-orange-400">🔥 زنجیره: {toPersianDigits(done.streak)} روز</span>
               <span className="badge bg-brand-500/10 text-brand-600 dark:text-brand-300">⚡ مجموع: {toPersianDigits(done.totalXp.toLocaleString('en-US'))} XP</span>
               {done.vocabAdded > 0 ? <span className="badge bg-accent-500/10 text-accent-600 dark:text-accent-400">📚 {toPersianDigits(done.vocabAdded)} واژه به جعبهٔ مرور اضافه شد</span> : null}
-              {done.leveledUp ? <span className="badge bg-gold-400/15 text-amber-600 dark:text-amber-300">🎉 ارتقای سطح!</span> : null}
+              {done.leveledUp ? <span className="badge bg-gold-400/15 text-amber-600 dark:text-amber-300">🎉 ارتقای سطح به {done.level}!</span> : null}
+              {done.levelDown ? <span className="badge bg-slate-500/10 text-slate-600 dark:text-slate-300">سطح فعلی بر اساس عملکرد: {done.level}</span> : null}
             </div>
 
             {done.newAchievements.length ? (

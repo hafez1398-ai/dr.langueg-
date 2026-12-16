@@ -38,5 +38,8 @@ export const POST = withAuth(async ({ user, req }) => {
   markPlanItemDone(db, user.id, 'weak-vocab');
   markPlanItemDone(db, user.id, 'weak-listening');
 
-  return ok({ score, xpAwarded: activity.xpAwarded, totalXp: activity.totalXp, streak: activity.streak, newAchievements: activity.newAchievements, leveledUp: activity.leveledUp });
+  return ok({
+    score, xpAwarded: activity.xpAwarded, totalXp: activity.totalXp, streak: activity.streak,
+    newAchievements: activity.newAchievements, leveledUp: activity.leveledUp, levelDown: activity.levelDown, level: activity.level,
+  });
 });

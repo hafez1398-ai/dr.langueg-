@@ -1,6 +1,5 @@
 import { getDb } from '@/lib/db';
 import { withAuth, ok, readJson, fail } from '@/lib/api';
-import { recordSkillEvidence } from '@/lib/learning/engine';
 
 export const runtime = 'nodejs';
 
@@ -30,6 +29,7 @@ export const POST = withAuth(async ({ user, req }) => {
     return ok({ added: false, alreadyExists: true, word: vocab.word });
   }
   db.prepare(`INSERT INTO user_vocabulary (user_id, vocab_id, status, ease, interval_days, repetitions, lapses, due_at, created_at) VALUES (?, ?, 'learning', 2.5, 0, 0, 0, ?, ?)`).run(user.id, vocabId, now, now);
-  recordSkillEvidence(db, user.id, 'vocab', 45, 0.04);
+  // Merely adding a word to the review queue is not proof of mastery — skill
+  // evidence is recorded when the word is actually reviewed (vocabulary/review).
   return ok({ added: true, word: vocab.word, meaningFa: vocab.meaning_fa });
 });

@@ -22,7 +22,7 @@ interface Question {
 }
 interface PracticeResponse { questions: Question[]; skill: string; level: string; weakestSkill: string | null }
 interface AnswerResponse { questionId: number; correct: boolean; correctIndex: number; explanationFa: string }
-interface CompleteResponse { score: number; xpAwarded: number; totalXp: number; streak: number; newAchievements: Array<{ id: string; title_fa: string; icon: string }>; leveledUp: boolean }
+interface CompleteResponse { score: number; xpAwarded: number; totalXp: number; streak: number; newAchievements: Array<{ id: string; title_fa: string; icon: string }>; leveledUp: boolean; levelDown?: boolean; level?: string }
 
 const SKILLS = [
   { id: 'mixed', label: 'تمرین ترکیبی', desc: 'واژگان + گرامر + شنیداری', icon: Shuffle, color: '#4562f0' },
@@ -224,7 +224,8 @@ export default function PracticePage() {
             <div className="flex flex-wrap justify-center gap-2 text-xs">
               {summary ? <span className="badge bg-amber-500/10 text-amber-600 dark:text-amber-400"><Zap className="h-3.5 w-3.5" /> +{toPersianDigits(summary.xpAwarded)} XP</span> : null}
               {summary ? <span className="badge bg-orange-500/10 text-orange-600 dark:text-orange-400">🔥 {toPersianDigits(summary.streak)} روز پیوسته</span> : null}
-              {summary?.leveledUp ? <span className="badge bg-gold-400/15 text-amber-600 dark:text-amber-300">🎉 ارتقای سطح!</span> : null}
+              {summary?.leveledUp ? <span className="badge bg-gold-400/15 text-amber-600 dark:text-amber-300">🎉 ارتقای سطح به {summary.level}!</span> : null}
+              {summary?.levelDown ? <span className="badge bg-slate-500/10 text-slate-600 dark:text-slate-300">سطح فعلی بر اساس عملکرد: {summary.level}</span> : null}
             </div>
             {summary?.newAchievements?.length ? (
               <div className="rounded-2xl bg-gold-400/10 p-3 text-xs">

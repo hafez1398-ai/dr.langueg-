@@ -1,11 +1,13 @@
 import { getDb } from '@/lib/db';
 import { withAuth, ok, readJson, fail } from '@/lib/api';
 import { hashPassword, validatePassword, verifyPassword } from '@/lib/auth';
+import { syncUserLevel } from '@/lib/learning/level';
 
 export const runtime = 'nodejs';
 
 export const GET = withAuth(async ({ user }) => {
   const db = getDb();
+  syncUserLevel(db, user.id);
   const u = db.prepare(`SELECT id, email, name, role, avatar_color, level, placement_level, plan, daily_goal_minutes, created_at FROM users WHERE id = ?`).get(user.id);
   const p = db.prepare(`SELECT native_language, learning_goal, interests, occupation, weekly_hours, onboarding_completed FROM profiles WHERE user_id = ?`).get(user.id);
   return ok({ user: u, profile: p });

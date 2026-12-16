@@ -138,8 +138,9 @@ scripts/check-content.ts              # اعتبارسنجی محتوا
 ### موتور یادگیری
 
 - **SRS (SM-2 سبک‌شده):** `scheduleCard`, `gradeFromAnswer`, `retentionProbability`
-- **تسلط مهارتی:** به‌روزرسانی EMA با `recordSkillEvidence(db, uid, skill, score, weight)`؛ سطح از میانگین مهارت‌ها با `scoreToLevel` (و هرگز پایین‌تر از سطح تعیین‌شده در Placement)
-- **فعالیت و XP:** `logActivity` → `{ xpAwarded, totalXp, streak, longestStreak, newAchievements, leveledUp }`
+- **تسلط مهارتی:** به‌روزرسانی EMA با `recordSkillEvidence(db, uid, skill, score, weight)`؛ `scoreToLevel` فقط سطح هر مهارت را نشان می‌دهد
+- **سطح مبتنی بر شواهد (Proof-based):** `src/lib/learning/level.ts` — سطح فقط وقتی بالا می‌رود که همهٔ این پنج شرط با تمرین واقعی کامل شوند: (۱) هر شش مهارت بالای آستانهٔ آمادگی، (۲) امتیاز شواهد کافی (پاسخ تمرین ۱، مرور واژه ۱، تلفظ ۱، هر نوبت مکالمه ۲، هر درس ۱۰، هر داستان ۴)، (۳) حداقل تعداد روز فعال، (۴) بخشی از درس‌های سطح فعلی، (۵) دقت پاسخ‌های اخیر. نرخ‌های لازم در `PROMOTION_RULES` است. مهارت‌های بی‌تمرین با نیمه‌عمر ۹۰ روز افت می‌کنند و اگر سطح دیگر پشتوانه نداشته باشد، به سطح پایه (نتیجهٔ آزمون تعیین سطح) برمی‌گردد. `assessLevel` / `syncUserLevel` و APIهای داشبورد، پیشرفت و me همگام‌اند.
+- **فعالیت و XP:** `logActivity` → `{ xpAwarded, totalXp, streak, longestStreak, newAchievements, leveledUp, levelDown, level }`
 - **برنامهٔ روزانه:** `buildDailyPlan` (درس، مرور، گرامر، مکالمه، تلفظ، آزمون روزانه، تعیین سطح) + `markPlanItemDone`
 - **دستاوردها:** ۱۹ دستاورد در `content/gamification.ts` و ارزیابی خودکار در `evaluateAchievements`
 

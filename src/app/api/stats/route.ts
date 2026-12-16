@@ -2,6 +2,7 @@ import { getDb } from '@/lib/db';
 import { withAuth, ok } from '@/lib/api';
 import { getDailyActivity, getSkillLevels, getUserStats, getReadiness } from '@/lib/learning/engine';
 import { predictDifficulties } from '@/lib/learning/planner';
+import { syncUserLevel } from '@/lib/learning/level';
 import { SKILL_META } from '@/lib/utils';
 
 export const runtime = 'nodejs';
@@ -12,6 +13,8 @@ export const GET = withAuth(async ({ user, req }) => {
   const url = new URL(req.url);
   const days = Math.min(90, Math.max(7, Number(url.searchParams.get('days') || 30)));
 
+  // Level follows proof: sync before computing so stats/level are consistent.
+  const levelSync = syncUserLevel(db, user.id);
   const stats = getUserStats(db, user.id);
   const skills = getSkillLevels(db, user.id);
   const activity = getDailyActivity(db, user.id, days);
@@ -52,6 +55,7 @@ export const GET = withAuth(async ({ user, req }) => {
     skills: skills.map((s) => ({ ...s, meta: SKILL_META[s.skill] || { fa: s.skill, icon: 'circle', color: '#4562f0' } })),
     activity,
     readiness,
+    levelAssessment: levelSync.assessment,
     predictions,
     byKind: byKind.map((b) => ({ ...b, labelFa: kindLabels[b.kind] || b.kind })),
     skillAccuracy: skillHistory.map((s) => ({ skill: s.skill, total: s.total, correct: s.correct, accuracy: s.total ? Math.round((s.correct / s.total) * 100) : 0 })),

@@ -53,7 +53,9 @@ export const POST = withAuth<{ id: string }>(async ({ user, params, req }) => {
     if (r.kind === 'image_choose' || r.kind === 'vocab_card' || r.kind === 'fill_blank') { vocabSum += val; vocabCount += 1; }
     if (r.kind === 'grammar_note' || r.kind === 'fill_blank') { grammarSum += val; grammarCount += 1; }
   }
-  const score = count ? Math.round(total / count) : 100;
+  // Only graded sections count as evidence. A lesson with zero graded answers
+  // must never look like a perfect score (that used to inflate mastery for free).
+  const score = count ? Math.round(total / count) : 0;
 
   const now = new Date().toISOString();
   const existing = db.prepare(`SELECT status, score, attempts FROM lesson_progress WHERE user_id = ? AND lesson_id = ?`).get(user.id, params.id) as
@@ -76,7 +78,7 @@ export const POST = withAuth<{ id: string }>(async ({ user, params, req }) => {
   if (listeningCount) recordSkillEvidence(db, user.id, 'listening', listeningSum / listeningCount, 0.2);
   if (speakCount) recordSkillEvidence(db, user.id, 'speaking', speakSum / speakCount, 0.25);
   if (grammarCount) recordSkillEvidence(db, user.id, 'grammar', grammarSum / grammarCount, 0.15);
-  if (score) recordSkillEvidence(db, user.id, 'vocab', clamp(score, 0, 100), 0.05);
+  if (score > 0) recordSkillEvidence(db, user.id, 'vocab', clamp(score, 0, 100), 0.05);
 
   // Add lesson vocabulary to the spaced-repetition queue
   const seed = getLessonSeed(params.id);
@@ -131,6 +133,8 @@ export const POST = withAuth<{ id: string }>(async ({ user, params, req }) => {
     streak: activity.streak,
     longestStreak: activity.longestStreak,
     leveledUp: activity.leveledUp,
+    levelDown: activity.levelDown,
+    level: activity.level,
     newAchievements: activity.newAchievements,
     vocabAdded,
     nextLesson: nextRow ?? (() => { const n = findNextLesson(db, user.id, lesson.cefr); return n ? { id: n.id, title_fa: n.title_fa } : null; })(),

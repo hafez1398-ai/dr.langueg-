@@ -2,12 +2,15 @@ import { getDb } from '@/lib/db';
 import { withAuth, ok } from '@/lib/api';
 import { getSkillLevels, getUserStats, getDailyActivity, getReadiness } from '@/lib/learning/engine';
 import { buildDailyPlan, detectLearningDip, nextBestExercise, predictDifficulties, levelProgressPercent } from '@/lib/learning/planner';
+import { syncUserLevel } from '@/lib/learning/level';
 import { CEFR_META, type Cefr } from '@/lib/utils';
 
 export const runtime = 'nodejs';
 
 export const GET = withAuth(async ({ user }) => {
   const db = getDb();
+  // Level follows proof: sync before reading so the dashboard is always honest.
+  const levelSync = syncUserLevel(db, user.id);
   const row = db.prepare(`SELECT id, name, level, xp, streak, longest_streak, daily_goal_minutes, plan FROM users WHERE id = ?`).get(user.id) as
     | { id: number; name: string; level: string; xp: number; streak: number; longest_streak: number; daily_goal_minutes: number; plan: string }
     | undefined;
@@ -51,6 +54,7 @@ export const GET = withAuth(async ({ user }) => {
     user: row,
     levelMeta: CEFR_META[row.level as Cefr] || CEFR_META.A1,
     progressPercent,
+    levelAssessment: levelSync.assessment,
     readiness,
     skills,
     stats,

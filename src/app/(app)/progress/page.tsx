@@ -16,12 +16,21 @@ import { toPersianDigits, shortDateFa } from '@/lib/persian';
 import {  CEFR_META, SKILL_META, type Cefr , formatMinutes } from '@/lib/utils';
 import { scoreColor } from '@/lib/client-utils';
 
+interface LevelRequirement { id: string; labelFa: string; met: boolean; have: number; need: number; unitFa: string }
+interface LevelAssessmentData {
+  currentLevel: string; baselineLevel: string; proposedLevel: string;
+  nextLevel: string | null; readyForNext: boolean; overall: number;
+  skillsOkCount: number; skillsTotal: number;
+  requirements: LevelRequirement[];
+  evidence: { points: number; activeDays: number; recentAccuracy: number; accuracySample: number };
+}
 interface StatsData {
   outcome: { vocabLearned: number; vocabMastered: number; minutes: number; activeDays: number; lessonsCompleted: number };
   stats: { vocabLearning: number; vocabReview: number; vocabMastered: number; vocabDue: number; lessonsCompleted: number; conversations: number; storiesCompleted: number; pronunciationAttempts: number; accuracy: number; totalMinutes: number; activeDays: number };
   skills: Array<{ skill: string; score: number; level: string; meta: { fa: string; icon: string; color: string } }>;
   activity: Array<{ day: string; minutes: number; xp: number; items: number }>;
   readiness: { ready: boolean; nextLevel: string | null; overall: number; gaps: Array<{ skill: string; score: number; required: number; gap: number }> };
+  levelAssessment: LevelAssessmentData;
   predictions: Array<{ skill: string; labelFa: string; probability: number; reasonFa: string }>;
   byKind: Array<{ kind: string; c: number; minutes: number; xp: number; labelFa: string }>;
   skillAccuracy: Array<{ skill: string; total: number; correct: number; accuracy: number }>;
@@ -44,7 +53,7 @@ export default function ProgressPage() {
   if (!data && loading) return <div className="grid min-h-[50vh] place-items-center"><Spinner className="h-8 w-8 text-brand-500" /></div>;
   if (!data) return <div className="card p-8 text-center text-sm text-[var(--fg-muted)]">اطلاعات پیشرفت در دسترس نیست.</div>;
 
-  const { outcome, stats, skills, activity, readiness, predictions, byKind, skillAccuracy, errorPatterns, achievements } = data;
+  const { outcome, stats, skills, activity, readiness, levelAssessment, predictions, byKind, skillAccuracy, errorPatterns, achievements } = data;
   const chartData = activity.map((a) => ({ ...a, label: shortDateFa(a.day) }));
   const radarData = skills.map((s) => ({ skill: s.meta?.fa || SKILL_META[s.skill]?.fa || s.skill, score: Math.round(s.score), fullMark: 100 }));
   const kindData = byKind.filter((k) => k.minutes > 0 || k.c > 0).map((k) => ({ name: k.labelFa, value: k.minutes || k.c, xp: k.xp }));
@@ -87,35 +96,60 @@ export default function ProgressPage() {
             <div>
               <h2 className="flex items-center gap-2 text-base font-bold"><Target className="h-5 w-5 text-brand-500" /> آمادگی سطح بعد</h2>
               {readiness.nextLevel ? (
-                readiness.ready ? (
-                  <p className="mt-1 text-sm font-bold text-accent-600 dark:text-accent-400">🎉 آماده‌ای برای رفتن به {readiness.nextLevel}! یک آزمون تعیین سطح بده تا سطحت ارتقا پیدا کند.</p>
-                ) : (
-                  <p className="mt-1 text-sm text-[var(--fg-muted)]">برای رسیدن به سطح {readiness.nextLevel}، این شکاف‌ها را پر کن:</p>
-                )
+                <p className="mt-1 text-sm text-[var(--fg-muted)]">
+                  سطح {levelAssessment?.currentLevel || ''} به سطح {readiness.nextLevel} فقط با تمرین واقعی ارتقا پیدا می‌کند: هر پنج شرط زیر باید کامل شوند و آن‌وقت سطحت خودکار بالا می‌رود.
+                </p>
               ) : (
                 <p className="mt-1 text-sm text-[var(--fg-muted)]">در بالاترین سطح هستی — روی تثبیت و تسلط کامل تمرکز کن.</p>
               )}
-              {readiness.nextLevel && readiness.ready ? (
-                <Link href="/placement" className="btn-primary btn-sm mt-3"><Sparkles className="h-3.5 w-3.5" /> آزمون ارتقای سطح</Link>
+              {readiness.nextLevel && levelAssessment ? (
+                <Link href="/placement" className="btn-soft btn-sm mt-3"><Sparkles className="h-3.5 w-3.5" /> بازسنجی با آزمون تعیین سطح</Link>
               ) : null}
             </div>
           </div>
-          {readiness.gaps.length ? (
-            <div className="grid flex-1 gap-2.5 sm:grid-cols-2">
-              {readiness.gaps.map((g) => {
-                const meta = SKILL_META[g.skill] || { fa: g.skill, color: '#4562f0' };
-                return (
-                  <div key={g.skill} className="rounded-xl bg-[var(--bg-soft)] p-3">
-                    <div className="mb-1.5 flex items-center justify-between text-xs">
-                      <span className="font-bold">{meta.fa}</span>
-                      <span className="text-[var(--fg-muted)]">{toPersianDigits(Math.round(g.score))}٪ / نیاز: {toPersianDigits(Math.round(g.required))}٪</span>
-                    </div>
-                    <ProgressBar value={(g.score / Math.max(1, g.required)) * 100} className="h-1.5" color={`linear-gradient(90deg, ${meta.color}, ${meta.color}aa)`} />
-                    <p className="mt-1 text-[10px] text-amber-600 dark:text-amber-400">شکاف: {toPersianDigits(Math.round(g.gap))} واحد</p>
+
+          {levelAssessment?.requirements?.length ? (
+            <div className="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+              {levelAssessment.requirements.map((r) => (
+                <div key={r.id} className={`rounded-xl p-3 ${r.met ? 'bg-accent-500/10' : 'bg-[var(--bg-soft)]'}`}>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <span className="font-bold">{r.labelFa}</span>
+                    {r.met ? <CheckCircle2 className="h-4 w-4 text-accent-500" /> : <Circle className="h-4 w-4 text-[var(--fg-subtle)]" />}
                   </div>
-                );
-              })}
+                  <p className="text-[11px] text-[var(--fg-muted)]">{toPersianDigits(r.have)} از {toPersianDigits(r.need)} {r.unitFa}</p>
+                  <ProgressBar value={r.need ? Math.min(100, (r.have / r.need) * 100) : 100} className="mt-1.5 h-1.5" color={r.met ? 'linear-gradient(90deg,#12b98f,#0ea5e9)' : undefined} />
+                </div>
+              ))}
             </div>
+          ) : null}
+
+          {readiness.gaps.length ? (
+            <div className="mt-5">
+              <p className="mb-2 text-xs font-bold text-[var(--fg-muted)]">مهارت‌هایی که هنوز به آستانهٔ تسلط نرسیده‌اند:</p>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {readiness.gaps.map((g) => {
+                  const meta = SKILL_META[g.skill] || { fa: g.skill, color: '#4562f0' };
+                  return (
+                    <div key={g.skill} className="rounded-xl bg-[var(--bg-soft)] p-3">
+                      <div className="mb-1.5 flex items-center justify-between text-xs">
+                        <span className="font-bold">{meta.fa}</span>
+                        <span className="text-[var(--fg-muted)]">{toPersianDigits(Math.round(g.score))}٪ / نیاز: {toPersianDigits(Math.round(g.required))}٪</span>
+                      </div>
+                      <ProgressBar value={(g.score / Math.max(1, g.required)) * 100} className="h-1.5" color={`linear-gradient(90deg, ${meta.color}, ${meta.color}aa)`} />
+                      <p className="mt-1 text-[10px] text-amber-600 dark:text-amber-400">شکاف: {toPersianDigits(Math.round(g.gap))} واحد</p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {levelAssessment?.evidence ? (
+            <p className="mt-4 text-[11px] leading-5 text-[var(--fg-muted)]">
+              شواهد فعلی تو: {toPersianDigits(levelAssessment.evidence.points)} امتیاز تمرین · {toPersianDigits(levelAssessment.evidence.activeDays)} روز فعال ·
+              {' '}{toPersianDigits(levelAssessment.evidence.accuracySample)} پاسخ اخیر با دقت {toPersianDigits(levelAssessment.evidence.recentAccuracy)}٪
+              {levelAssessment.baselineLevel ? ` · سطح پایه (تعیین سطح): ${levelAssessment.baselineLevel}` : ''}
+            </p>
           ) : null}
         </div>
       </motion.section>
