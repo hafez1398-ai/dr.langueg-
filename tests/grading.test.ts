@@ -13,6 +13,8 @@ import { createPracticeSession, recordPracticeAnswer, completePracticeSession } 
 import { createReviewReceipt, gradeReviewCard, RECEIPT_TTL_MS } from '@/lib/learning/review';
 import { signPayload, verifyPayload } from '@/lib/signing';
 import { MIGRATIONS, migrate } from '@/lib/db/migrate';
+import { SCHEMA_SQL } from '@/lib/db/schema';
+import Database from 'better-sqlite3';
 
 function makeUser(db: DB): number {
   const info = db.prepare(`INSERT INTO users (email, password_hash, name, role) VALUES (?, 'x', ?, 'student')`).run(`${Math.random().toString(36).slice(2)}@test.local`, 'تست');
@@ -268,8 +270,10 @@ describe('database migrations', () => {
     expect(new Set(versions).size).toBe(versions.length);
     expect(Math.min(...versions)).toBe(1);
 
-    const db = createMemoryDb();
-    // memory db has the full schema already; running migrations must be a no-op on data
+    // Raw in-memory DB with only the base schema (no migrations applied yet),
+    // mirroring a legacy production database before the first deploy.
+    const db = new Database(':memory:') as unknown as DB;
+    db.exec(SCHEMA_SQL);
     const created = db.prepare(`INSERT INTO users (email, password_hash, name) VALUES ('m@test.local', 'x', 'M')`).run();
     const first = migrate(db, { quiet: true });
     expect(first.applied).toContain(1);

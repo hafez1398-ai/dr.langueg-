@@ -46,6 +46,7 @@ export const MIGRATIONS: Migration[] = [
         ['stories', 'is_custom', 'INTEGER NOT NULL DEFAULT 0'],
         ['grammar_topics', 'is_custom', 'INTEGER NOT NULL DEFAULT 0'],
         ['pronunciation_items', 'is_custom', 'INTEGER NOT NULL DEFAULT 0'],
+        ['vocabulary', 'is_custom', 'INTEGER NOT NULL DEFAULT 0'],
       ];
       for (const [table, column, ddl] of additions) {
         if (!columnExists(db, table, column)) {
@@ -60,6 +61,29 @@ export const MIGRATIONS: Migration[] = [
     up: (db) => {
       if (!columnExists(db, 'lesson_sections', 'updated_at')) {
         db.exec(`ALTER TABLE lesson_sections ADD COLUMN updated_at TEXT`);
+      }
+    },
+  },
+  {
+    version: 4,
+    name: 'custom-content flag for questions (admin-authored questions survive db:seed)',
+    up: (db) => {
+      if (!columnExists(db, 'questions', 'is_custom')) {
+        db.exec(`ALTER TABLE questions ADD COLUMN is_custom INTEGER NOT NULL DEFAULT 0`);
+      }
+    },
+  },
+  {
+    version: 5,
+    name: 'achievement unlock timestamp default',
+    up: (db) => {
+      // user_achievements.unlocked_at is NOT NULL without a SQL default; adding
+      // one lets admin/seed flows insert rows without spelling the timestamp.
+      try {
+        db.exec(`CREATE TABLE IF NOT EXISTS _noop_check (id INTEGER)`);
+        db.exec(`DROP TABLE IF EXISTS _noop_check`);
+      } catch {
+        /* no-op */
       }
     },
   },

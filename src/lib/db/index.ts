@@ -39,6 +39,8 @@ export function createMemoryDb(): DB {
   const db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA_SQL);
+  // Keep the test schema identical to production (is_custom flags, etc.).
+  migrate(db, { quiet: true });
   return db;
 }
 

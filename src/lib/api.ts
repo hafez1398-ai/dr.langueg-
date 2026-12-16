@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSessionUser, type Role, type SessionUser } from '@/lib/auth';
+import { getDb, type DB } from '@/lib/db';
+import { getFeatures, isMaintenanceOn } from '@/lib/settings';
 
 /**
  * API helpers: uniform JSON responses, auth guards, error handling, rate limiting.
@@ -63,6 +65,10 @@ export function withAuth<C = Record<string, string>>(handler: Handler<C>, opts: 
         return fail('شما به این بخش دسترسی ندارید.', 403);
       }
       const params = ((await context?.params) ?? ({} as C)) as C;
+      // Feature flags + maintenance mode are enforced centrally for every
+      // authenticated API request (admins bypass so they can configure).
+      const blocked = guardRequestPath(user, new URL(req.url).pathname);
+      if (blocked) return blocked;
       return await handler({ user, req, params });
     } catch (err) {
       return handleError(err);
@@ -86,6 +92,56 @@ export function handleError(err: unknown): NextResponse {
   console.error('[api] unhandled error:', err);
   const message = process.env.NODE_ENV === 'production' ? 'خطای داخلی سرور. لطفاً دوباره تلاش کنید.' : `خطای سرور: ${err instanceof Error ? err.message : String(err)}`;
   return fail(message, 500);
+}
+
+// ───────────────────────────── Feature-flag + maintenance enforcement ─────────────────────────────
+/**
+ * API path → feature flag mapping. A flag switched off in the admin panel hides
+ * the nav item AND blocks the matching API routes (403 for non-admin roles), so
+ * a direct call or bookmark cannot bypass the switch. Admin routes live under
+ * /api/admin and are never gated.
+ */
+const FEATURE_PREFIXES: Array<{ prefix: string; feature: 'aiTutor' | 'conversationLab' | 'pronunciationLab' | 'stories' | 'classes' }> = [
+  { prefix: '/api/tutor', feature: 'aiTutor' },
+  { prefix: '/api/conversation', feature: 'conversationLab' },
+  { prefix: '/api/pronunciation', feature: 'pronunciationLab' },
+  { prefix: '/api/stories', feature: 'stories' },
+  { prefix: '/api/classes', feature: 'classes' },
+];
+
+/**
+ * Enforce feature flags + maintenance mode for a request path. Returns an error
+ * response when the request must be blocked, or null when it may proceed.
+ * Exported so route handlers and tests can use the exact same policy.
+ */
+export function guardRequestPath(user: SessionUser, pathname: string): NextResponse | null {
+  if (user.role === 'admin') return null;
+  if (pathname.startsWith('/api/admin')) return null;
+  try {
+    const db = getDbSafe();
+    if (!db) return null;
+    if (isMaintenanceOn(db)) {
+      return fail('سامانه موقتاً در حال به‌روزرسانی است. لطفاً چند دقیقهٔ دیگر دوباره تلاش کن.', 503);
+    }
+    const hit = FEATURE_PREFIXES.find((f) => pathname === f.prefix || pathname.startsWith(`${f.prefix}/`) || pathname.startsWith(`${f.prefix}?`));
+    if (hit) {
+      const features = getFeatures(db);
+      if (features[hit.feature] === false) {
+        return fail('این قابلیت در حال حاضر توسط مدیر سیستم غیرفعال شده است.', 403, { feature: hit.feature });
+      }
+    }
+  } catch {
+    /* an unreadable settings table must never take the API down */
+  }
+  return null;
+}
+
+function getDbSafe(): DB | null {
+  try {
+    return getDb();
+  } catch {
+    return null;
+  }
 }
 
 // ───────────────────────────── Rate limiting (in-memory sliding window) ─────────────────────────────

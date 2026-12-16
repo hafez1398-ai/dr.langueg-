@@ -1,4 +1,5 @@
 import { getDb, safeJson } from '@/lib/db';
+import { getEntitlements } from '@/lib/settings';
 import { withAuth, ok, readJson, fail, enforceRateLimit } from '@/lib/api';
 import { askTutor } from '@/lib/ai/tutor';
 import { logAiUsage } from '@/lib/ai/usage';
@@ -41,10 +42,9 @@ export const POST = withAuth(async ({ user, req }) => {
   if (message.length > 1200) return fail('پیام بیش از حد طولانی است.');
 
   enforceRateLimit(`tutor:${user.id}`, 40, 60_000, 'تعداد پیام‌ها زیاد است. کمی صبر کن.');
-  // daily quota from settings
-  const settingsRow = db.prepare(`SELECT value_json FROM settings WHERE key = 'limits'`).get() as { value_json: string } | undefined;
-  const limits = safeJson<{ tutorDailyMessages?: number }>(settingsRow?.value_json, {});
-  const dailyLimit = limits.tutorDailyMessages ?? 50;
+  // Daily quota derived from the admin limits × the learner's active plan.
+  const planRow = db.prepare(`SELECT plan, plan_expires_at FROM users WHERE id = ?`).get(user.id) as { plan: string; plan_expires_at: string | null } | undefined;
+  const dailyLimit = getEntitlements(db, planRow || {}).tutorDailyMessages;
   if (user.role === 'student') {
     const todayCount = (db.prepare(`SELECT COUNT(*) c FROM tutor_messages WHERE role = 'user' AND session_id IN (SELECT id FROM tutor_sessions WHERE user_id = ?) AND created_at >= ?`).get(user.id, new Date(Date.now() - 24 * 3600 * 1000).toISOString()) as { c: number }).c;
     if (todayCount >= dailyLimit) {
