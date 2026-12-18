@@ -32,7 +32,7 @@ interface SubmitResponse {
   activity: { xpAwarded: number; totalXp: number; streak: number } | null;
 }
 
-interface AnswerState { answerIndex?: number; text?: string; score?: number }
+interface AnswerState { answerIndex?: number; text?: string }
 
 const SKILL_FA: Record<string, string> = { vocab: 'واژگان', grammar: 'گرامر', reading: 'درک مطلب', listening: 'شنیداری', speaking: 'مکالمه', pronunciation: 'تلفظ', writing: 'نوشتاری' };
 
@@ -105,7 +105,7 @@ export default function PlacementPage() {
     try {
       const payload = PLACEMENT_QUESTIONS.map((q) => {
         const a = finalAnswers[q.id] || {};
-        return { questionId: q.id, answerIndex: a.answerIndex, text: a.text, score: a.score };
+        return { questionId: q.id, answerIndex: a.answerIndex, text: a.text };
       });
       const res = await apiPost<SubmitResponse>('/api/placement/submit', { sessionId, answers: payload });
       setResult({ result: res.result, activity: res.activity });
@@ -257,6 +257,7 @@ export default function PlacementPage() {
               <p className="mt-2 max-w-xl text-sm leading-7 text-white/85">
                 واژگان، گرامر، درک مطلب، شنیداری، مکالمه، تلفظ و ساخت جمله را می‌سنجیم و سطح CEFR تو (A1 تا C2)،
                 پروفایل مهارتی و برنامهٔ یادگیری شخصی‌ات را می‌سازیم. پاسخ‌ها تعیین می‌کنند برنامهٔ روزانه‌ات از کجا شروع شود.
+                این نتیجه سطح پایهٔ توست؛ ارتقای سطح‌های بعدی فقط با تمرین واقعی و تسلط بر مهارت‌ها به‌صورت خودکار انجام می‌شود.
               </p>
               <div className="mt-4 flex flex-wrap gap-2 text-xs">
                 <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-1"><Clock className="h-3.5 w-3.5" /> حدود ۱۰ دقیقه</span>

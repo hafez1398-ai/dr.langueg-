@@ -1,6 +1,7 @@
 import type { DB } from '@/lib/db';
 import { safeJson, todayStr } from '@/lib/db';
 import { getSkillLevels, getUserStats, getReadiness } from './engine';
+import { assessLevel } from './level';
 import { levelIndex, nextLevel, CEFR_LEVELS, type Cefr } from '@/lib/utils';
 
 /**
@@ -498,13 +499,11 @@ export function nextBestExercise(db: DB, userId: number, level: string): PlanIte
 
 /** Compute a level readiness percentage for progress bars. */
 export function levelProgressPercent(db: DB, userId: number, level: string): number {
-  const readiness = getReadiness(db, userId);
-  const levels = getSkillLevels(db, userId);
-  const avg = levels.reduce((s, l) => s + l.score, 0) / Math.max(1, levels.length);
+  const assessment = assessLevel(db, userId);
   // treat "next level" readiness as percentage toward the next level's threshold avg (~61)
   const target = 61;
-  const base = Math.min(100, Math.round((avg / target) * 100));
-  return readiness.ready ? 100 : base;
+  const base = Math.min(100, Math.round((assessment.overall / target) * 100));
+  return assessment.readyForNext ? 100 : base;
 }
 
 export function nextLevelName(level: string): string | null {

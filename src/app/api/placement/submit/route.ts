@@ -12,7 +12,12 @@ interface AnswerPayload {
   questionId: string;
   answerIndex?: number;
   text?: string;
-  score?: number; // client-side pronunciation score (0..100), re-validated here when transcript text is provided
+  /**
+   * Deprecated: previously accepted a client-computed pronunciation score.
+   * It is ignored on purpose — pronunciation is always re-scored here from
+   * the transcript against the target sentence (see docs/production-roadmap.md).
+   */
+  score?: number;
 }
 
 interface Body {
@@ -35,8 +40,6 @@ export const POST = withAuth(async ({ user, req }) => {
     if (!q) continue;
     let correct = false;
     let score: number | undefined;
-    let skill = q.stage === 'writing' ? 'grammar' : q.stage === 'pronunciation' ? 'pronunciation' : q.stage === 'conversation' ? 'speaking' : q.stage === 'listening' ? 'listening' : q.stage === 'reading' ? 'reading' : q.stage;
-
     if (q.stage === 'conversation') {
       if (q.id === 'pc1') {
         const r = scoreOpenAnswer(a.text || '', 6, ['name', 'from', 'am', 'is', 'student', 'work', 'live', 'my', 'i']);
@@ -54,10 +57,9 @@ export const POST = withAuth(async ({ user, req }) => {
         const s = scorePronunciation(target, transcript);
         score = s.score;
         correct = s.score >= 60;
-      } else if (typeof a.score === 'number') {
-        score = Math.max(0, Math.min(100, Math.round(a.score)));
-        correct = score >= 60;
       } else {
+        // No transcript → nothing was heard. A client-supplied score is never
+        // trusted (it used to let a caller claim a perfect pronunciation).
         score = 0; correct = false;
       }
     } else if (q.kind === 'build') {
@@ -103,6 +105,20 @@ export const POST = withAuth(async ({ user, req }) => {
   // Update the learner profile: level, placement level, skill baselines
   db.prepare(`UPDATE users SET level = ?, placement_level = ?, updated_at = ? WHERE id = ?`).run(result.level, result.level, now, user.id);
   db.prepare(`UPDATE profiles SET onboarding_completed = 1, updated_at = ? WHERE user_id = ?`).run(now, user.id);
+  // A fresh placement test is an explicit re-measurement: drop any earlier
+  // "start from zero" gate so the new result becomes the new baseline.
+  try {
+    const prof = db.prepare(`SELECT settings_json FROM profiles WHERE user_id = ?`).get(user.id) as { settings_json: string | null } | undefined;
+    if (prof) {
+      const settings = JSON.parse(String(prof.settings_json || '{}')) as Record<string, unknown>;
+      if (settings && typeof settings === 'object' && 'levelReset' in settings) {
+        delete settings.levelReset;
+        db.prepare(`UPDATE profiles SET settings_json = ?, updated_at = ? WHERE user_id = ?`).run(JSON.stringify(settings), now, user.id);
+      }
+    }
+  } catch {
+    /* reset metadata is best-effort here — never block the placement result */
+  }
   ensureSkillRows(db, user.id);
   for (const [skill, hits] of Object.entries(perSkillHits)) {
     const avg = hits.reduce((s, h) => s + h.score, 0) / Math.max(1, hits.length);

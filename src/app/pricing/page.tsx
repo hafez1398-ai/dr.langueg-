@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Check, ArrowLeft, Sparkles } from 'lucide-react';
 import { Logo } from '@/components/logo';
 import { ThemeToggle } from '@/components/theme-provider';
+import { FullscreenToggle } from '@/components/fullscreen-provider';
 import { apiGet } from '@/lib/client-api';
 import { toPersianDigits } from '@/lib/persian';
 
@@ -13,8 +14,12 @@ interface Plan { id: string; nameFa: string; priceToman: number; durationDays: n
 export default function PricingPage() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [loading, setLoading] = useState(true);
+  const [plansEnabled, setPlansEnabled] = useState(true);
 
   useEffect(() => {
+    apiGet<{ features?: { showPricing?: boolean } }>('/api/site-config')
+      .then((d) => setPlansEnabled(d.features?.showPricing !== false))
+      .catch(() => {});
     apiGet<{ plans: Plan[] }>('/api/plans')
       .then((d) => setPlans(d.plans))
       .catch(() => setPlans([]))
@@ -27,6 +32,7 @@ export default function PricingPage() {
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
           <Logo size="md" href="/" />
           <div className="flex items-center gap-2">
+            <FullscreenToggle />
             <ThemeToggle />
             <Link href="/login" className="btn-ghost btn-sm">ورود</Link>
             <Link href="/register" className="btn-primary btn-sm">شروع رایگان</Link>
@@ -44,6 +50,12 @@ export default function PricingPage() {
         {loading ? (
           <div className="mt-12 grid gap-4 md:grid-cols-3">
             {[0, 1, 2].map((i) => <div key={i} className="skeleton h-80" />)}
+          </div>
+        ) : !plansEnabled ? (
+          <div className="card mx-auto mt-12 max-w-lg p-8 text-center">
+            <h2 className="text-lg font-extrabold">صفحهٔ طرح‌ها غیرفعال است</h2>
+            <p className="mt-2 text-sm leading-7 text-[var(--fg-muted)]">طرح‌های اشتراک در حال حاضر توسط مدیر سامانه پنهان شده‌اند. می‌توانی از طرح رایگان استفاده کنی.</p>
+            <Link href="/" className="btn-soft mt-4 inline-flex">بازگشت به صفحهٔ اصلی</Link>
           </div>
         ) : (
           <div className="mt-12 grid gap-5 md:grid-cols-3">

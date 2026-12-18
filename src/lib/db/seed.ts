@@ -2,6 +2,7 @@
 import bcrypt from 'bcryptjs';
 import { getDb, type DB } from './index';
 import { SCHEMA_SQL } from './schema';
+import { migrate } from './migrate';
 import { VOCABULARY } from '@/content/vocabulary';
 import { GRAMMAR_TOPICS } from '@/content/grammar';
 import { COURSES, UNITS, LESSONS, buildSections, buildQuizFromLesson } from '@/content/curriculum';
@@ -17,20 +18,41 @@ export function seedContent(db: DB): void {
   const now = new Date().toISOString();
   const tx = db.transaction(() => {
     // ── Courses / units / lessons / sections ──
-    const insCourse = db.prepare(`INSERT OR REPLACE INTO courses (id, cefr, title_fa, title_en, description_fa, color, icon, sort_order, is_published) VALUES (?,?,?,?,?,?,?,?,1)`);
+    // NOTE: seed must be non-destructive on a live database.
+    //  - UPSERT (never INSERT OR REPLACE) so FK-cascaded learner progress
+    //    (lesson_progress, story_progress, user_achievements, pronunciation_attempts)
+    //    is never wiped when a seed row is refreshed.
+    //  - Rows created/edited in the admin panel carry is_custom = 1 and are
+    //    skipped, so `npm run db:seed` never overwrites platform edits.
+    const insCourse = db.prepare(
+      `INSERT INTO courses (id, cefr, title_fa, title_en, description_fa, color, icon, sort_order, is_published) VALUES (?,?,?,?,?,?,?,?,1)
+       ON CONFLICT(id) DO UPDATE SET cefr=excluded.cefr, title_fa=excluded.title_fa, title_en=excluded.title_en, description_fa=excluded.description_fa,
+         color=excluded.color, icon=excluded.icon, sort_order=excluded.sort_order WHERE courses.is_custom = 0`,
+    );
     for (const c of COURSES) insCourse.run(c.id, c.cefr, c.titleFa, c.titleEn, c.descriptionFa, c.color, c.icon, c.sortOrder);
 
-    const insUnit = db.prepare(`INSERT OR REPLACE INTO units (id, course_id, title_fa, title_en, description_fa, icon, sort_order, is_published) VALUES (?,?,?,?,?,?,?,1)`);
+    const insUnit = db.prepare(
+      `INSERT INTO units (id, course_id, title_fa, title_en, description_fa, icon, sort_order, is_published) VALUES (?,?,?,?,?,?,?,1)
+       ON CONFLICT(id) DO UPDATE SET title_fa=excluded.title_fa, title_en=excluded.title_en, description_fa=excluded.description_fa,
+         icon=excluded.icon, sort_order=excluded.sort_order WHERE units.is_custom = 0`,
+    );
     for (const u of UNITS) insUnit.run(u.id, u.courseId, u.titleFa, u.titleEn, u.descriptionFa, u.icon, u.sortOrder);
 
     const insLesson = db.prepare(
-      `INSERT OR REPLACE INTO lessons (id, unit_id, course_id, title_fa, title_en, subtitle_fa, type, cefr, estimated_minutes, xp, sort_order, is_published, tags_json)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?)`,
+      `INSERT INTO lessons (id, unit_id, course_id, title_fa, title_en, subtitle_fa, type, cefr, estimated_minutes, xp, sort_order, is_published, tags_json)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?)
+       ON CONFLICT(id) DO UPDATE SET title_fa=excluded.title_fa, title_en=excluded.title_en, subtitle_fa=excluded.subtitle_fa, type=excluded.type,
+         cefr=excluded.cefr, estimated_minutes=excluded.estimated_minutes, xp=excluded.xp, sort_order=excluded.sort_order, tags_json=excluded.tags_json
+       WHERE lessons.is_custom = 0`,
     );
+    const isCustomLesson = db.prepare(`SELECT is_custom FROM lessons WHERE id = ?`);
     const delSections = db.prepare(`DELETE FROM lesson_sections WHERE lesson_id = ?`);
     const insSection = db.prepare(`INSERT INTO lesson_sections (lesson_id, sort_order, kind, payload_json) VALUES (?,?,?,?)`);
     for (const l of LESSONS) {
       insLesson.run(l.id, l.unitId, l.courseId, l.titleFa, l.titleEn, l.subtitleFa, l.type, l.cefr, l.estimatedMinutes, l.xp, l.sortOrder, JSON.stringify(l.tags));
+      // Never rebuild sections whose lesson was rebuilt in the admin panel.
+      const row = isCustomLesson.get(l.id) as { is_custom: number } | undefined;
+      if (row && Number(row.is_custom) === 1) continue;
       delSections.run(l.id);
       for (const s of buildSections(l)) insSection.run(l.id, s.sortOrder, s.kind, JSON.stringify(s.payload));
     }
@@ -41,7 +63,8 @@ export function seedContent(db: DB): void {
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(word) DO UPDATE SET ipa=excluded.ipa, meaning_fa=excluded.meaning_fa, definition_en=excluded.definition_en,
          part_of_speech=excluded.part_of_speech, example_en=excluded.example_en, example_fa=excluded.example_fa, level=excluded.level,
-         category=excluded.category, image_key=excluded.image_key, synonyms_json=excluded.synonyms_json, antonyms_json=excluded.antonyms_json, family_json=excluded.family_json`,
+         category=excluded.category, image_key=excluded.image_key, synonyms_json=excluded.synonyms_json, antonyms_json=excluded.antonyms_json, family_json=excluded.family_json
+       WHERE vocabulary.is_custom = 0`,
     );
     for (const v of VOCABULARY) {
       insVocab.run(v.word, v.ipa, v.meaningFa, v.definitionEn, v.pos, v.exampleEn, v.exampleFa, v.level, v.category, v.imageKey, JSON.stringify(v.synonyms ?? []), JSON.stringify(v.antonyms ?? []), JSON.stringify(v.family ?? []));
@@ -53,9 +76,10 @@ export function seedContent(db: DB): void {
        VALUES (?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(slug) DO UPDATE SET title_en=excluded.title_en, title_fa=excluded.title_fa, cefr=excluded.cefr, category=excluded.category,
          summary_fa=excluded.summary_fa, explanation_fa=excluded.explanation_fa, rules_json=excluded.rules_json, examples_json=excluded.examples_json,
-         common_errors_json=excluded.common_errors_json, sort_order=excluded.sort_order`,
+         common_errors_json=excluded.common_errors_json, sort_order=excluded.sort_order WHERE grammar_topics.is_custom = 0`,
     );
-    const delGrammarQ = db.prepare(`DELETE FROM questions WHERE source = 'practice' AND topic_id = (SELECT id FROM grammar_topics WHERE slug = ?)`);
+    // Question re-seeding must also leave admin-authored questions alone.
+    const delGrammarQ = db.prepare(`DELETE FROM questions WHERE source = 'practice' AND is_custom = 0 AND topic_id = (SELECT id FROM grammar_topics WHERE slug = ?)`);
     const getTopicId = db.prepare(`SELECT id FROM grammar_topics WHERE slug = ?`);
     const insQuestion = db.prepare(
       `INSERT INTO questions (kind, skill, cefr, topic_id, prompt, prompt_fa, options_json, answer_json, explanation_fa, audio_text, difficulty, source, sort_order)
@@ -71,7 +95,7 @@ export function seedContent(db: DB): void {
     });
 
     // ── Lesson quiz questions (vocab + listening + grammar) ──
-    const delLessonQ = db.prepare(`DELETE FROM questions WHERE source = 'quiz'`);
+    const delLessonQ = db.prepare(`DELETE FROM questions WHERE source = 'quiz' AND is_custom = 0`);
     delLessonQ.run();
     const insLessonQ = db.prepare(
       `INSERT INTO questions (kind, skill, cefr, prompt, prompt_fa, options_json, answer_json, explanation_fa, audio_text, difficulty, source, lesson_id, sort_order)
@@ -85,7 +109,7 @@ export function seedContent(db: DB): void {
     }
 
     // ── Placement questions ──
-    db.prepare(`DELETE FROM questions WHERE source = 'placement'`).run();
+    db.prepare(`DELETE FROM questions WHERE source = 'placement' AND is_custom = 0`).run();
     const insPlacement = db.prepare(
       `INSERT INTO questions (kind, skill, cefr, prompt, prompt_fa, options_json, answer_json, explanation_fa, audio_text, difficulty, source, sort_order)
        VALUES (?,?,?,?,?,?,?,?,?,?,'placement',?)`,
@@ -102,8 +126,11 @@ export function seedContent(db: DB): void {
 
     // ── Stories ──
     const insStory = db.prepare(
-      `INSERT OR REPLACE INTO stories (id, title_en, title_fa, level, summary_fa, cover_key, body_json, vocab_json, questions_json, xp, estimated_minutes, sort_order, is_published)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1)`,
+      `INSERT INTO stories (id, title_en, title_fa, level, summary_fa, cover_key, body_json, vocab_json, questions_json, xp, estimated_minutes, sort_order, is_published)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1)
+       ON CONFLICT(id) DO UPDATE SET title_en=excluded.title_en, title_fa=excluded.title_fa, level=excluded.level, summary_fa=excluded.summary_fa,
+         cover_key=excluded.cover_key, body_json=excluded.body_json, vocab_json=excluded.vocab_json, questions_json=excluded.questions_json,
+         xp=excluded.xp, estimated_minutes=excluded.estimated_minutes, sort_order=excluded.sort_order WHERE stories.is_custom = 0`,
     );
     for (const s of STORIES) {
       insStory.run(s.id, s.titleEn, s.titleFa, s.level, s.summaryFa, s.coverKey, JSON.stringify(s.paragraphs), JSON.stringify(s.vocab), JSON.stringify(s.questions), s.xp, s.estimatedMinutes, s.sortOrder);
@@ -111,20 +138,29 @@ export function seedContent(db: DB): void {
 
     // ── Pronunciation ──
     const insPron = db.prepare(
-      `INSERT OR REPLACE INTO pronunciation_items (id, sound, category, word, ipa, sentence_en, sentence_fa, tip_fa, level, contrast_word, contrast_ipa, sort_order)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO pronunciation_items (id, sound, category, word, ipa, sentence_en, sentence_fa, tip_fa, level, contrast_word, contrast_ipa, sort_order)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+       ON CONFLICT(id) DO UPDATE SET sound=excluded.sound, category=excluded.category, word=excluded.word, ipa=excluded.ipa,
+         sentence_en=excluded.sentence_en, sentence_fa=excluded.sentence_fa, tip_fa=excluded.tip_fa, level=excluded.level,
+         contrast_word=excluded.contrast_word, contrast_ipa=excluded.contrast_ipa, sort_order=excluded.sort_order
+       WHERE pronunciation_items.is_custom = 0`,
     );
     for (const p of PRONUNCIATION_ITEMS) {
       insPron.run(p.id, p.sound, p.category, p.word, p.ipa, p.sentenceEn, p.sentenceFa, p.tipFa, p.level, p.contrastWord ?? null, p.contrastIpa ?? null, p.sortOrder);
     }
 
     // ── Achievements & plans ──
+    // UPSERT (not REPLACE): user_achievements has ON DELETE CASCADE, so a
+    // REPLACE would have wiped every learner's unlocked badges on re-seed.
     const insAch = db.prepare(
-      `INSERT OR REPLACE INTO achievements (id, title_fa, description_fa, icon, xp, condition_kind, condition_value, sort_order) VALUES (?,?,?,?,?,?,?,?)`,
+      `INSERT INTO achievements (id, title_fa, description_fa, icon, xp, condition_kind, condition_value, sort_order) VALUES (?,?,?,?,?,?,?,?)
+       ON CONFLICT(id) DO UPDATE SET title_fa=excluded.title_fa, description_fa=excluded.description_fa, icon=excluded.icon, xp=excluded.xp,
+         condition_kind=excluded.condition_kind, condition_value=excluded.condition_value, sort_order=excluded.sort_order`,
     );
     for (const a of ACHIEVEMENTS) insAch.run(a.id, a.titleFa, a.descriptionFa, a.icon, a.xp, a.conditionKind, a.conditionValue, a.sortOrder);
 
-    const insPlan = db.prepare(`INSERT OR REPLACE INTO plans (id, name_fa, price_toman, duration_days, features_json, sort_order) VALUES (?,?,?,?,?,?)`);
+    // Plans are editable in the admin panel — seed only inserts missing plans.
+    const insPlan = db.prepare(`INSERT OR IGNORE INTO plans (id, name_fa, price_toman, duration_days, features_json, sort_order) VALUES (?,?,?,?,?,?)`);
     for (const p of PLANS) insPlan.run(p.id, p.nameFa, p.priceToman, p.durationDays, JSON.stringify(p.features), p.sortOrder);
 
     // ── Settings ──
@@ -245,6 +281,13 @@ export function seedUsers(db: DB): void {
 export function seed(): void {
   const db = getDb();
   db.exec(SCHEMA_SQL);
+  // Apply pending migrations first: seedContent relies on the is_custom
+  // columns added by migration v2 to leave admin-edited content untouched.
+  try {
+    migrate(db, { quiet: true });
+  } catch {
+    /* getDb already runs migrations once per process; ignore repeats */
+  }
   seedContent(db);
   seedUsers(db);
   console.log(`✔ seeded: ${COURSES.length} courses, ${UNITS.length} units, ${LESSONS.length} lessons, ${VOCABULARY.length} words, ${GRAMMAR_TOPICS.length} grammar topics, ${STORIES.length} stories, ${PRONUNCIATION_ITEMS.length} pronunciation items`);

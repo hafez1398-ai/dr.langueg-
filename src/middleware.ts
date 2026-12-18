@@ -13,7 +13,7 @@ import { jwtVerify } from 'jose';
 
 const SESSION_COOKIE = 'lingua_session';
 const PUBLIC_PAGES = ['/', '/login', '/register', '/pricing', '/about'];
-const PUBLIC_API = ['/api/auth/login', '/api/auth/register', '/api/auth/logout', '/api/health', '/api/plans', '/api/site-config'];
+const PUBLIC_API = ['/api/auth/login', '/api/auth/register', '/api/auth/logout', '/api/health', '/api/plans', '/api/site-config', '/api/app-url'];
 
 function secretKey(): Uint8Array {
   const secret = process.env.AUTH_SECRET || 'lingua-ai-dev-secret-change-me-in-production-0123456789';

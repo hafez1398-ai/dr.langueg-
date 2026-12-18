@@ -48,6 +48,18 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* Fullscreen: the app fills the whole screen with its own theme background
+   (default fullscreen backdrop is black, which flashes on light themes). */
+html:fullscreen,
+html:-webkit-full-screen {
+  background: var(--bg);
+  overflow-y: auto;
+}
+html:fullscreen body,
+html:-webkit-full-screen body {
+  min-height: 100vh;
+}
+
 /* English content inside RTL pages */
 .ltr,
 .en {

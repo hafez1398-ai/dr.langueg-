@@ -8,6 +8,8 @@ import { useToast } from '@/components/toast';
 import { PageHeader, Modal, EmptyState, Spinner, ProgressRing } from '@/components/ui';
 import { PictureCard } from '@/components/picture-card';
 import { SpeakButton } from '@/components/speak-button';
+import { SpeakMeaningButton } from '@/components/speak-meaning-button';
+import { usePersianVoice } from '@/components/persian-voice-provider';
 import { toPersianDigits, timeAgoFa } from '@/lib/persian';
 import { cn, CEFR_META, type Cefr } from '@/lib/utils';
 
@@ -23,6 +25,7 @@ const STATUS_COLOR: Record<string, string> = { learning: 'bg-brand-500/10 text-b
 
 export default function VocabularyPage() {
   const { success, error: toastError, info } = useToast();
+  const { speakMeaning } = usePersianVoice();
   const [items, setItems] = useState<VocabItem[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [total, setTotal] = useState(0);
@@ -192,7 +195,7 @@ export default function VocabularyPage() {
                 </div>
                 <p className="en-block mt-3 line-clamp-2 text-xs leading-5 text-[var(--fg-muted)]" dir="ltr">{v.exampleEn}</p>
                 <div className="mt-3 flex items-center gap-2 pt-1">
-                  <button onClick={() => setDetail(v)} className="btn-soft btn-sm flex-1">جزئیات</button>
+                  <button onClick={() => { setDetail(v); speakMeaning(v.meaningFa); }} className="btn-soft btn-sm flex-1">جزئیات</button>
                   {added ? (
                     <span className="inline-flex items-center gap-1 rounded-lg bg-accent-500/10 px-3 py-1.5 text-xs font-bold text-accent-600 dark:text-accent-400"><Check className="h-3.5 w-3.5" /> در جعبهٔ مرور</span>
                   ) : (
@@ -228,7 +231,10 @@ export default function VocabularyPage() {
                   <SpeakButton text={detail.word} size="sm" variant="solid" rate={0.85} />
                 </div>
                 <p className="en text-sm text-[var(--fg-muted)]" dir="ltr">/{detail.ipa}/ · {detail.partOfSpeech}</p>
-                <p className="mt-1 text-base font-bold text-brand-600 dark:text-brand-300">{detail.meaningFa}</p>
+                <p className="mt-1 flex items-center justify-center gap-2 text-base font-bold text-brand-600 sm:justify-start dark:text-brand-300">
+                  {detail.meaningFa}
+                  <SpeakMeaningButton meaningFa={detail.meaningFa} size="sm" />
+                </p>
                 <div className="mt-2 flex flex-wrap justify-center gap-1.5 sm:justify-start">
                   <span className="en badge text-[10px] font-bold text-white" style={{ background: CEFR_META[detail.level as Cefr]?.color }}>{detail.level}</span>
                   <span className="badge bg-[var(--bg-card)] text-[10px] text-[var(--fg-muted)] ring-1 ring-[var(--border)]">{detail.category}</span>

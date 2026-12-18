@@ -13,6 +13,8 @@ import { useToast } from '@/components/toast';
 import { Spinner, ProgressBar } from '@/components/ui';
 import { toPersianDigits } from '@/lib/persian';
 import { cn } from '@/lib/utils';
+import { SpeakMeaningButton } from '@/components/speak-meaning-button';
+import { usePersianVoice } from '@/components/persian-voice-provider';
 import { speak, stopSpeaking, createRecognizer, recognitionSupported, speechErrorMessage } from '@/lib/speech';
 
 interface DetectedError {
@@ -46,6 +48,7 @@ export default function ConversationChatPage() {
   const resumeSessionId = searchParams.get('session');
   const router = useRouter();
   const { error: toastError } = useToast();
+  const { speakMeaning } = usePersianVoice();
 
   const [scenario, setScenario] = useState<ScenarioInfo | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -241,10 +244,13 @@ export default function ConversationChatPage() {
       {showPhrases ? (
         <div className="mt-3 grid gap-2 rounded-2xl border bg-[var(--bg-card)] p-3 sm:grid-cols-2">
           {scenario.keyPhrases.map((kp, i) => (
-            <div key={i} className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-soft)] p-2.5">
+              <div key={i} className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-soft)] p-2.5">
               <div className="min-w-0">
                 <p className="en truncate text-xs font-bold" dir="ltr">{kp.en}</p>
-                <p className="truncate text-[10px] text-[var(--fg-muted)]">{kp.fa}</p>
+                <p className="flex items-center gap-1.5 truncate text-[10px] text-[var(--fg-muted)]">
+                  {kp.fa}
+                  {kp.fa ? <SpeakMeaningButton meaningFa={kp.fa} size="sm" className="h-6 w-6" /> : null}
+                </p>
               </div>
               <div className="flex shrink-0 gap-1">
                 <button onClick={() => speak(kp.en, { rate: 0.9 })} className="grid h-7 w-7 place-items-center rounded-full bg-brand-500/10 text-brand-500" title="پخش"><Volume2 className="h-3.5 w-3.5" /></button>
@@ -273,10 +279,22 @@ export default function ConversationChatPage() {
                   <p className="en-block whitespace-pre-wrap text-sm leading-7" dir="ltr">{m.content}</p>
                   {!isUser && m.translationFa ? (
                     <div className="mt-2 border-t pt-2">
-                      <button onClick={() => setShowFa((s) => ({ ...s, [key]: !s[key] }))} className="text-[11px] font-semibold text-brand-600 hover:underline dark:text-brand-300">
+                      <button
+                        onClick={() => {
+                          const next = !showFa[key];
+                          setShowFa((s) => ({ ...s, [key]: next }));
+                          if (next && m.translationFa) speakMeaning(m.translationFa);
+                        }}
+                        className="text-[11px] font-semibold text-brand-600 hover:underline dark:text-brand-300"
+                      >
                         {showFa[key] ? 'پنهان کردن ترجمه' : 'نمایش ترجمهٔ فارسی'}
                       </button>
-                      {showFa[key] ? <p className="mt-1 text-xs leading-6 text-[var(--fg-muted)]">{m.translationFa}</p> : null}
+                      {showFa[key] ? (
+                        <p className="mt-1 flex items-start gap-2 text-xs leading-6 text-[var(--fg-muted)]">
+                          <span>{m.translationFa}</span>
+                          {m.translationFa ? <SpeakMeaningButton meaningFa={m.translationFa} size="sm" className="shrink-0" /> : null}
+                        </p>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>

@@ -1,8 +1,9 @@
 import type { DB } from '@/lib/db';
 import { todayStr } from '@/lib/db';
 import { clamp } from '@/lib/utils';
-import { updateMastery, scoreToLevel, evaluateReadiness, type SkillLevelRow, type ReadinessReport } from './mastery';
+import { updateMastery, scoreToLevel, type SkillLevelRow, type ReadinessReport } from './mastery';
 import { SKILLS } from '@/lib/utils';
+import { assessLevel, syncUserLevel } from './level';
 
 /**
  * Learning Engine
@@ -27,7 +28,12 @@ export interface ActivityResult {
   streak: number;
   longestStreak: number;
   newAchievements: Array<{ id: string; titleFa: string; descriptionFa: string; icon: string; xp: number }>;
+  /** True only when the level was promoted (requirements proven). */
   leveledUp: boolean;
+  /** True when the level fell back because the current skills no longer back it. */
+  levelDown: boolean;
+  /** The learner's level after this activity. */
+  level: string;
 }
 
 /** Ensure the six skill rows exist for a user. */
@@ -68,30 +74,26 @@ export function recordSkillEvidence(db: DB, userId: number, skill: string, obser
   return next;
 }
 
-/** Recalculate the learner's overall level from skill mastery (never lower than placement). */
+/**
+ * Recalculate the learner's level using the proof-based engine (see
+ * `./level`): a promotion requires mastery of every skill plus a real volume of
+ * graded evidence spread across active days. Placement remains the floor.
+ */
 export function recalculateUserLevel(db: DB, userId: number): { level: string; changed: boolean } {
-  const user = db.prepare(`SELECT level, placement_level FROM users WHERE id = ?`).get(userId) as
-    | { level: string; placement_level: string | null }
-    | undefined;
+  const user = db.prepare(`SELECT level FROM users WHERE id = ?`).get(userId) as { level: string } | undefined;
   if (!user) return { level: 'A1', changed: false };
-  const levels = getSkillLevels(db, userId);
-  const avg = levels.reduce((s, l) => s + l.score, 0) / Math.max(1, levels.length);
-  let derived: string = scoreToLevel(avg);
-  // never drop below the level measured by the placement test
-  const order = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
-  if (user.placement_level && order.indexOf(derived) < order.indexOf(user.placement_level)) {
-    derived = user.placement_level;
-  }
-  if (derived !== user.level) {
-    db.prepare(`UPDATE users SET level = ?, updated_at = ? WHERE id = ?`).run(derived, new Date().toISOString(), userId);
-    return { level: derived, changed: true };
-  }
-  return { level: derived, changed: false };
+  const res = syncUserLevel(db, userId);
+  return { level: res.level, changed: res.changed };
 }
 
 export function getReadiness(db: DB, userId: number): ReadinessReport {
-  const user = db.prepare(`SELECT level FROM users WHERE id = ?`).get(userId) as { level: string } | undefined;
-  return evaluateReadiness(getSkillLevels(db, userId), user?.level || 'A1');
+  const assessment = assessLevel(db, userId);
+  return {
+    ready: assessment.readyForNext,
+    nextLevel: assessment.nextLevel,
+    overall: assessment.overall,
+    gaps: assessment.gaps,
+  };
 }
 
 function computeStreak(
@@ -119,7 +121,7 @@ export function logActivity(db: DB, userId: number, input: ActivityInput): Activ
     .prepare(`SELECT xp, streak, longest_streak, last_active_date FROM users WHERE id = ?`)
     .get(userId) as { xp: number; streak: number; longest_streak: number; last_active_date: string | null } | undefined;
   if (!user) {
-    return { xpAwarded: 0, totalXp: 0, streak: 0, longestStreak: 0, newAchievements: [], leveledUp: false };
+    return { xpAwarded: 0, totalXp: 0, streak: 0, longestStreak: 0, newAchievements: [], leveledUp: false, levelDown: false, level: 'A1' };
   }
 
   const hadActivityToday = user.last_active_date === day;
@@ -140,8 +142,11 @@ export function logActivity(db: DB, userId: number, input: ActivityInput): Activ
   ).run(totalXp, streak, longest, day, now.toISOString(), userId);
 
   const newAchievements = evaluateAchievements(db, userId);
-  const leveledUp = maybeLevelUpNotification(db, userId);
-  return { xpAwarded, totalXp, streak, longestStreak: longest, newAchievements, leveledUp };
+  const levelRes = syncLevelAfterActivity(db, userId);
+  return {
+    xpAwarded, totalXp, streak, longestStreak: longest, newAchievements,
+    leveledUp: levelRes.promoted, levelDown: levelRes.demoted, level: levelRes.level,
+  };
 }
 
 /** Evaluate achievement conditions against current stats. */
@@ -189,17 +194,17 @@ export function evaluateAchievements(db: DB, userId: number): ActivityResult['ne
   return unlocked;
 }
 
-function maybeLevelUpNotification(db: DB, userId: number): boolean {
-  const user = db.prepare(`SELECT level FROM users WHERE id = ?`).get(userId) as { level: string } | undefined;
-  if (!user) return false;
-  const { level, changed } = recalculateUserLevel(db, userId);
-  if (changed) {
-    db.prepare(`INSERT INTO notifications (user_id, title_fa, body_fa, kind) VALUES (?, ?, ?, 'level')`).run(
-      userId, `به سطح ${level} رسیدی! 🎉`, 'تسلط تو در مهارت‌ها رشد کرده است. مسیرهای جدید باز شدند.',
-    );
-    return true;
-  }
-  return false;
+/**
+ * Sync the level after an activity. `syncUserLevel` writes the notification
+ * itself and only moves the level when the proof requirements are satisfied.
+ */
+function syncLevelAfterActivity(db: DB, userId: number): { promoted: boolean; demoted: boolean; level: string } {
+  const res = syncUserLevel(db, userId);
+  return {
+    promoted: res.changed && res.direction === 'up',
+    demoted: res.changed && res.direction === 'down',
+    level: res.level,
+  };
 }
 
 export interface UserStats {

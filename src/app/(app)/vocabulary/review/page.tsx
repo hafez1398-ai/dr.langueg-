@@ -3,13 +3,15 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
-import { RotateCcw, Check, X, Volume2, PartyPopper, ArrowLeft, BrainCircuit, Clock, Sparkles } from 'lucide-react';
+import { Check, X, Volume2, PartyPopper, ArrowLeft, BrainCircuit, Clock, Sparkles } from 'lucide-react';
 import { apiGet, apiPost } from '@/lib/client-api';
 import { useToast } from '@/components/toast';
 import { ProgressBar, Spinner, EmptyState } from '@/components/ui';
 import { BackLink } from '@/components/app-shell';
 import { PictureCard } from '@/components/picture-card';
 import { SpeakButton } from '@/components/speak-button';
+import { SpeakMeaningButton } from '@/components/speak-meaning-button';
+import { usePersianVoice } from '@/components/persian-voice-provider';
 import { toPersianDigits } from '@/lib/persian';
 import {  cn , formatMinutes } from '@/lib/utils';
 import { speak } from '@/lib/speech';
@@ -17,20 +19,24 @@ import { speak } from '@/lib/speech';
 interface Card {
   id: number; word: string; ipa: string; meaningFa: string; definitionEn: string; exampleEn: string; exampleFa: string;
   level: string; category: string; imageKey: string; partOfSpeech: string; status: string; intervalDays: number; repetitions: number; ease: number;
-  options: string[]; answerIndex: number;
+  options: string[]; receiptId: string;
 }
 interface ReviewResponse { cards: Card[]; totalDue: number; shown: number; upcoming: number; learningQueue: number }
-interface GradeResponse { scheduledDays: number; next: { intervalDays: number; status: string }; remaining: number; activity: { xpAwarded: number; totalXp: number; streak: number } | null; newAchievements: Array<{ id: string; title_fa: string; icon: string }> }
+interface GradeResponse {
+  vocabId: number; correct: boolean; correctIndex: number; scheduledDays: number; next: { intervalDays: number; status: string };
+  remaining: number; activity: { xpAwarded: number; totalXp: number; streak: number } | null; newAchievements: Array<{ id: string; title_fa: string; icon: string }>;
+}
 
 type Phase = 'loading' | 'front' | 'back' | 'finished';
 
 export default function VocabularyReviewPage() {
   const { success, error: toastError } = useToast();
+  const { speakMeaning } = usePersianVoice();
   const [phase, setPhase] = useState<Phase>('loading');
   const [cards, setCards] = useState<Card[]>([]);
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
-  const [isCorrect, setIsCorrect] = useState(false);
+  const [verdict, setVerdict] = useState<{ correct: boolean; correctIndex: number } | null>(null);
   const [stats, setStats] = useState({ correct: 0, wrong: 0, xp: 0 });
   const [lastSchedule, setLastSchedule] = useState<{ days: number } | null>(null);
   const [totalDue, setTotalDue] = useState(0);
@@ -51,6 +57,7 @@ export default function VocabularyReviewPage() {
       setRemaining(d.totalDue);
       setIndex(0);
       setSelected(null);
+      setVerdict(null);
       setLastSchedule(null);
       setStats({ correct: 0, wrong: 0, xp: 0 });
       startedAt.current = Date.now();
@@ -73,31 +80,33 @@ export default function VocabularyReviewPage() {
     }
   }, [phase, card]);
 
-  const choose = (i: number) => {
-    if (phase !== 'front' || !card) return;
-    const correct = i === card.answerIndex;
+  /**
+   * Choose an option → the server grades it with the card receipt, schedules
+   * the next review (SM-2) and returns the verdict. The client never reports
+   * "correct": correctness comes from the receipt stored when the card was served.
+   */
+  const choose = async (i: number) => {
+    if (phase !== 'front' || !card || submitting) return;
     setSelected(i);
-    setIsCorrect(correct);
-    setPhase('back');
-  };
-
-  const grade = async (known: boolean) => {
-    if (!card || submitting) return;
     setSubmitting(true);
+    setPhase('back');
+    // «پخش فارسی معنی»: reading the meaning aloud right when the answer is revealed.
+    speakMeaning(card.meaningFa);
     const timeMs = Date.now() - shownAt.current;
     try {
-      const res = await apiPost<GradeResponse>('/api/vocabulary/review', { vocabId: card.id, correct: known ? true : selected === card.answerIndex && isCorrect, timeMs });
+      const res = await apiPost<GradeResponse>('/api/vocabulary/review', { receiptId: card.receiptId, choiceIndex: i, timeMs });
+      setVerdict({ correct: res.correct, correctIndex: res.correctIndex });
       setLastSchedule({ days: res.scheduledDays });
       setRemaining(res.remaining);
-      setStats((s) => ({ correct: s.correct + (known ? 1 : 0), wrong: s.wrong + (known ? 0 : 1), xp: s.xp + (res.activity?.xpAwarded || 0) }));
+      setStats((s) => ({ correct: s.correct + (res.correct ? 1 : 0), wrong: s.wrong + (res.correct ? 0 : 1), xp: s.xp + (res.activity?.xpAwarded || 0) }));
       if (res.newAchievements?.length) setNewBadges((b) => [...b, ...res.newAchievements.filter((na) => !b.some((x) => x.id === na.id))]);
       if (res.activity?.xpAwarded) success(`+${toPersianDigits(res.activity.xpAwarded)} XP`, 'مرور امروز کامل شد!');
     } catch (e) {
       toastError('خطا در ثبت مرور', e instanceof Error ? e.message : '');
+      // The card could not be graded (e.g. receipt expired) — reload the queue.
+      setVerdict(null);
     } finally {
       setSubmitting(false);
-      // Wait briefly to show next-review info, then move on
-      setTimeout(() => advance(), 650);
     }
   };
 
@@ -107,6 +116,7 @@ export default function VocabularyReviewPage() {
     } else {
       setIndex((i) => i + 1);
       setSelected(null);
+      setVerdict(null);
       setLastSchedule(null);
       setPhase('front');
     }
@@ -199,9 +209,9 @@ export default function VocabularyReviewPage() {
 
               <div className="mt-2 grid w-full gap-2.5 sm:grid-cols-2">
                 {card.options.map((opt, i) => {
-                  const isAnswer = i === card.answerIndex;
+                  const revealed = phase === 'back' && verdict !== null;
+                  const isAnswer = revealed && i === verdict.correctIndex;
                   const isSel = selected === i;
-                  const revealed = phase === 'back';
                   return (
                     <button
                       key={`${opt}-${i}`}
@@ -225,9 +235,14 @@ export default function VocabularyReviewPage() {
             {/* Back: full detail + self-grade */}
             {phase === 'back' ? (
               <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="border-t bg-[var(--bg-soft)] p-5 sm:p-6">
-                <div className={cn('mb-4 flex items-center gap-2 rounded-xl p-3 text-sm font-bold', isCorrect ? 'bg-accent-500/10 text-accent-700 dark:text-accent-300' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400')}>
-                  {isCorrect ? <Check className="h-5 w-5" /> : <X className="h-5 w-5" />}
-                  {isCorrect ? 'درست بود! ✨' : `پاسخ درست: «${card.meaningFa}»`}
+                <div className={cn('mb-4 flex items-center gap-2 rounded-xl p-3 text-sm font-bold', verdict === null ? 'bg-[var(--bg-card)] text-[var(--fg-muted)]' : verdict.correct ? 'bg-accent-500/10 text-accent-700 dark:text-accent-300' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400')}>
+                  {verdict === null ? (
+                    <><Spinner className="h-4 w-4" /> در حال ثبت پاسخ…</>
+                  ) : verdict.correct ? (
+                    <><Check className="h-5 w-5" /> درست بود! ✨</>
+                  ) : (
+                    <><X className="h-5 w-5" /> پاسخ درست: «{card.meaningFa}»</>
+                  )}
                   {lastSchedule ? (
                     <span className="mr-auto inline-flex items-center gap-1 rounded-full bg-[var(--bg-card)] px-2.5 py-1 text-[11px] font-semibold text-[var(--fg-muted)] ring-1 ring-[var(--border)]">
                       <Sparkles className="h-3 w-3 text-brand-500" /> مرور بعدی: {lastSchedule.days <= 1 ? 'فردا' : `${toPersianDigits(lastSchedule.days)} روز دیگر`}
@@ -238,7 +253,10 @@ export default function VocabularyReviewPage() {
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="en text-base font-black" dir="ltr">{card.word} <span className="text-xs font-normal text-[var(--fg-muted)]">/{card.ipa}/ · {card.partOfSpeech}</span></p>
-                      <p className="mt-0.5 text-sm font-bold text-brand-600 dark:text-brand-300">{card.meaningFa}</p>
+                      <p className="mt-0.5 flex items-center gap-2 text-sm font-bold text-brand-600 dark:text-brand-300">
+                        {card.meaningFa}
+                        <SpeakMeaningButton meaningFa={card.meaningFa} size="sm" />
+                      </p>
                     </div>
                     <SpeakButton text={card.word} size="sm" variant="soft" rate={0.85} />
                   </div>
@@ -252,12 +270,9 @@ export default function VocabularyReviewPage() {
                   </div>
                 </div>
 
-                <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                  <button onClick={() => grade(false)} disabled={submitting} className="btn bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 dark:text-rose-400">
-                    <RotateCcw className="h-4 w-4" /> سخت بود، زودتر مرور کن
-                  </button>
-                  <button onClick={() => grade(true)} disabled={submitting} className="btn bg-accent-500 text-white hover:bg-accent-400">
-                    <Check className="h-4 w-4" /> آسان بود، دیرتر مرور کن
+                <div className="mt-4">
+                  <button onClick={advance} disabled={submitting || verdict === null} className="btn-primary w-full">
+                    {index >= cards.length - 1 ? 'دیدن نتیجه' : 'کارت بعدی'} <ArrowLeft className="h-4 w-4" />
                   </button>
                 </div>
               </motion.div>

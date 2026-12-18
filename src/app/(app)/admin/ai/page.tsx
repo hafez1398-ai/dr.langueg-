@@ -12,7 +12,7 @@ import { toPersianDigits } from '@/lib/persian';
 import { cn } from '@/lib/utils';
 
 interface AiData {
-  config: { provider: string; configured: boolean; model: string; baseConfigured: string };
+  config: { provider: string; configured: boolean; model: string };
   limits: { tutorDailyMessages?: number; conversationDailySessions?: number };
   totals: { calls: number; tokensIn: number; tokensOut: number; avgLatencyMs: number; failures: number };
   byPurpose: Array<{ purpose: string; provider: string; calls: number; tokensIn: number; tokensOut: number; avgLatencyMs: number; failures: number }>;
@@ -107,7 +107,7 @@ export default function AdminAiPage() {
               <span className={cn('badge text-[10px]', data.config.configured ? 'bg-accent-500/10 text-accent-600 dark:text-accent-400' : 'bg-brand-500/10 text-brand-600 dark:text-brand-300')}>{data.config.provider}</span>
             </div>
             <p className="mt-1 text-xs text-[var(--fg-muted)]">
-              مدل: <span className="en" dir="ltr">{data.config.model}</span> · درگاه: <span className="en" dir="ltr">{data.config.baseConfigured || '—'}</span>
+              مدل: <span className="en" dir="ltr">{data.config.model}</span>
             </p>
             <p className="mt-1 max-w-xl text-[11px] leading-5 text-[var(--fg-muted)]">
               {data.config.configured

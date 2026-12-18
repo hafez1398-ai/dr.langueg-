@@ -13,14 +13,16 @@ import { toPersianDigits } from '@/lib/persian';
 import { cn } from '@/lib/utils';
 import { speak, stopSpeaking } from '@/lib/speech';
 import { SpeakButton } from '@/components/speak-button';
+import { SpeakMeaningButton } from '@/components/speak-meaning-button';
+import { usePersianVoice } from '@/components/persian-voice-provider';
 import { skillLabel } from '@/lib/client-utils';
 
 interface Question {
   id: number; kind: string; skill: string; cefr: string; prompt: string; promptFa: string; options: string[]; audioText: string | null; explanationFa: string;
 }
-interface PracticeResponse { questions: Question[]; skill: string; level: string; weakestSkill: string | null }
-interface AnswerResponse { questionId: number; correct: boolean; correctIndex: number; explanationFa: string }
-interface CompleteResponse { score: number; xpAwarded: number; totalXp: number; streak: number; newAchievements: Array<{ id: string; title_fa: string; icon: string }>; leveledUp: boolean }
+interface PracticeResponse { questions: Question[]; skill: string; level: string; weakestSkill: string | null; sessionId: string | null; total: number }
+interface AnswerResponse { questionId: number; correct: boolean; correctIndex: number; explanationFa: string; skill: string; alreadyAnswered: boolean }
+interface CompleteResponse { score: number; total: number; answered: number; correct: number; xpAwarded: number; totalXp: number; streak: number; newAchievements: Array<{ id: string; title_fa: string; icon: string }>; leveledUp: boolean; levelDown?: boolean; level?: string }
 
 const SKILLS = [
   { id: 'mixed', label: 'تمرین ترکیبی', desc: 'واژگان + گرامر + شنیداری', icon: Shuffle, color: '#4562f0' },
@@ -31,11 +33,13 @@ const SKILLS = [
 
 export default function PracticePage() {
   const { success, error: toastError } = useToast();
+  const { speakMeaning } = usePersianVoice();
   const [mode, setMode] = useState<'setup' | 'playing' | 'done'>('setup');
   const [skill, setSkill] = useState('mixed');
   const [count, setCount] = useState(10);
   const [weakest, setWeakest] = useState<string | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<AnswerResponse | null>(null);
@@ -61,6 +65,7 @@ export default function PracticePage() {
         return;
       }
       setQuestions(d.questions);
+      setSessionId(d.sessionId);
       setIndex(0);
       setSelected(null);
       setFeedback(null);
@@ -93,7 +98,11 @@ export default function PracticePage() {
     if (!q || feedback) return;
     setSelected(i);
     try {
-      const res = await apiPost<AnswerResponse>('/api/practice/answer', { questionId: q.id, answerIndex: i, timeMs: Date.now() - questionShownAt.current });
+      if (!sessionId) {
+        toastError('جلسهٔ تمرین معتبر نیست', 'تمرین را دوباره شروع کن.');
+        return;
+      }
+      const res = await apiPost<AnswerResponse>('/api/practice/answer', { sessionId, questionId: q.id, answerIndex: i, timeMs: Date.now() - questionShownAt.current });
       setFeedback(res);
       if (res.correct) {
         setCorrectCount((c) => c + 1);
@@ -102,6 +111,9 @@ export default function PracticePage() {
         setWrongOnes((w) => [...w, { q, chosen: i, correctIndex: res.correctIndex }]);
         setLastXp(null);
       }
+      // «پخش فارسی معنی»: after the answer is revealed, read the Persian
+      // explanation aloud (it carries the meaning of the word in question).
+      if (res.explanationFa) setTimeout(() => speakMeaning(res.explanationFa), 450);
       setTimeout(() => setLastXp(null), 900);
     } catch (e) {
       toastError('خطا', e instanceof Error ? e.message : '');
@@ -111,19 +123,15 @@ export default function PracticePage() {
 
   const next = async () => {
     if (index >= questions.length - 1) {
-      // finish
+      // finish — the server computes the score from the answers stored in this session
       setSubmitting(true);
-      const total = questions.length;
-      const correct = correctCount + (feedback?.correct ? 1 : 0);
-      // Note: correctCount already updated when answering current question
-      const finalCorrect = correctCount;
       try {
         const res = await apiPost<CompleteResponse>('/api/practice/complete', {
-          skill, total, correct: finalCorrect, minutes: Math.max(1, Math.round((Date.now() - startedAt.current) / 60000)),
+          sessionId, minutes: Math.max(1, Math.round((Date.now() - startedAt.current) / 60000)),
         });
         setSummary(res);
         setMode('done');
-        if (finalCorrect / total >= 0.7) success('تمرین تمام شد! 🎉', `${toPersianDigits(Math.round((finalCorrect / total) * 100))}٪ درست — عالی بود!`);
+        if (res.score >= 70) success('تمرین تمام شد! 🎉', `${toPersianDigits(res.score)}٪ درست — عالی بود!`);
       } catch (e) {
         toastError('خطا در ثبت نتیجه', e instanceof Error ? e.message : '');
         setMode('done');
@@ -202,8 +210,9 @@ export default function PracticePage() {
 
   // ───────── Done ─────────
   if (mode === 'done') {
-    const total = questions.length;
-    const pct = total ? Math.round((correctCount / total) * 100) : 0;
+    const total = summary?.total ?? questions.length;
+    const pct = summary?.score ?? (total ? Math.round((correctCount / total) * 100) : 0);
+    const correctShown = summary?.correct ?? correctCount;
     return (
       <div className="mx-auto max-w-2xl">
         <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="card overflow-hidden text-center">
@@ -212,13 +221,14 @@ export default function PracticePage() {
             <h1 className="mt-2 text-2xl font-black">تمرین تمام شد!</h1>
             <p className="mt-1 text-sm text-white/80">{SKILLS.find((s) => s.id === skill)?.label} · سطح {questions[0]?.cefr || ''}</p>
             <p className="mt-3 text-4xl font-black">{toPersianDigits(pct)}٪</p>
-            <p className="mt-1 text-sm text-white/85">{toPersianDigits(correctCount)} درست از {toPersianDigits(total)} سؤال</p>
+            <p className="mt-1 text-sm text-white/85">{toPersianDigits(correctShown)} درست از {toPersianDigits(total)} سؤال</p>
           </div>
           <div className="space-y-4 p-6">
             <div className="flex flex-wrap justify-center gap-2 text-xs">
               {summary ? <span className="badge bg-amber-500/10 text-amber-600 dark:text-amber-400"><Zap className="h-3.5 w-3.5" /> +{toPersianDigits(summary.xpAwarded)} XP</span> : null}
               {summary ? <span className="badge bg-orange-500/10 text-orange-600 dark:text-orange-400">🔥 {toPersianDigits(summary.streak)} روز پیوسته</span> : null}
-              {summary?.leveledUp ? <span className="badge bg-gold-400/15 text-amber-600 dark:text-amber-300">🎉 ارتقای سطح!</span> : null}
+              {summary?.leveledUp ? <span className="badge bg-gold-400/15 text-amber-600 dark:text-amber-300">🎉 ارتقای سطح به {summary.level}!</span> : null}
+              {summary?.levelDown ? <span className="badge bg-slate-500/10 text-slate-600 dark:text-slate-300">سطح فعلی بر اساس عملکرد: {summary.level}</span> : null}
             </div>
             {summary?.newAchievements?.length ? (
               <div className="rounded-2xl bg-gold-400/10 p-3 text-xs">
@@ -334,7 +344,12 @@ export default function PracticePage() {
                   {feedback.correct ? <Check className="mt-0.5 h-4 w-4 shrink-0" /> : <Info className="mt-0.5 h-4 w-4 shrink-0" />}
                   <div>
                     <p className="font-bold">{feedback.correct ? 'درست بود! ✨' : `پاسخ درست: ${q.options[feedback.correctIndex]}`}</p>
-                    {q.explanationFa ? <p className="mt-1 opacity-90">{q.explanationFa}</p> : null}
+                    {q.explanationFa ? (
+                      <p className="mt-1 flex items-start gap-2 opacity-90">
+                        <span>{q.explanationFa}</span>
+                        <SpeakMeaningButton meaningFa={q.explanationFa} size="sm" className="shrink-0" />
+                      </p>
+                    ) : null}
                   </div>
                 </div>
                 <button onClick={next} disabled={submitting} className="btn-primary mt-4 w-full">

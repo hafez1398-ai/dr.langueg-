@@ -11,6 +11,8 @@ import {
 import { apiGet, apiPost } from '@/lib/client-api';
 import { useToast } from '@/components/toast';
 import { SpeakButton } from '@/components/speak-button';
+import { SpeakMeaningButton } from '@/components/speak-meaning-button';
+import { usePersianVoice } from '@/components/persian-voice-provider';
 import { PictureCard } from '@/components/picture-card';
 import { ProgressBar, Spinner, LevelBadge } from '@/components/ui';
 import { toPersianDigits } from '@/lib/persian';
@@ -24,11 +26,15 @@ interface LessonData {
   sections: Section[];
   progress: { status: string; score: number; attempts: number } | null;
 }
-interface SectionResult { kind: string; correct?: boolean; score?: number }
+interface GradeResponse {
+  attemptId: string; sectionId: number; kind: string; correct: boolean; score: number; skipped: boolean; alreadyAnswered: boolean;
+  correctIndex?: number; correctText?: string; correctTokens?: string[];
+}
 
 interface CompleteResult {
   score: number; bestScore: number; firstCompletion: boolean; xpAwarded: number; totalXp: number; streak: number;
-  leveledUp: boolean; newAchievements: Array<{ id: string; title_fa: string; description_fa: string; icon: string; xp: number }>;
+  leveledUp: boolean; levelDown?: boolean; level?: string;
+  newAchievements: Array<{ id: string; title_fa: string; description_fa: string; icon: string; xp: number }>;
   vocabAdded: number; nextLesson: { id: string; title_fa: string } | null;
 }
 
@@ -41,7 +47,9 @@ export default function LessonPlayerPage() {
   const [error, setError] = useState('');
   const [started, setStarted] = useState(false);
   const [index, setIndex] = useState(0);
-  const [results, setResults] = useState<SectionResult[]>([]);
+  const [attemptId, setAttemptId] = useState<string | null>(null);
+  const attemptIdRef = useRef<string | null>(null);
+  const gradeChain = useRef<Promise<unknown>>(Promise.resolve());
   const [answered, setAnswered] = useState(false);
   const [lastCorrect, setLastCorrect] = useState<boolean | null>(null);
   const [xpFloat, setXpFloat] = useState<string | null>(null);
@@ -62,21 +70,19 @@ export default function LessonPlayerPage() {
 
   const scrollTop = () => scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
 
-  const record = useCallback((r: SectionResult) => {
-    setResults((prev) => [...prev, r]);
-  }, []);
-
-  const complete = useCallback(async (allResults: SectionResult[]) => {
+  const complete = useCallback(async () => {
     setCompleting(true);
     try {
+      // Wait for any in-flight section grading so the attempt holds every answer.
+      try { await gradeChain.current; } catch { /* grading errors are surfaced separately */ }
       const res = await apiPost<CompleteResult>(`/api/lessons/${params.id}/complete`, {
-        results: allResults,
+        attemptId: attemptIdRef.current || undefined,
         timeSpentSec: Math.round((Date.now() - startedAt.current) / 1000),
       });
       setDone(res);
       stopSpeaking();
     } catch (e) {
-      toastError('خطا در ثبت نتیجه', e instanceof Error ? e.message : '');
+      toastError('ثبت درس انجام نشد', e instanceof Error ? e.message : '');
     } finally {
       setCompleting(false);
     }
@@ -87,27 +93,64 @@ export default function LessonPlayerPage() {
     setAnswered(false);
     setLastCorrect(null);
     if (index >= sections.length - 1) {
-      complete(results);
+      complete();
     } else {
       setIndex((i) => i + 1);
       scrollTop();
     }
-  }, [index, sections.length, results, complete]);
+  }, [index, sections.length, complete]);
 
-  const handleGraded = useCallback((kind: string, correct: boolean, xp = 10) => {
-    if (answered) return;
+  /** Grade one section on the server and store the answer in the lesson attempt. */
+  const gradeOnServer = useCallback((sectionId: number, answer: { kind: 'choice'; index: number } | { kind: 'tokens'; tokens: string[] } | { kind: 'speak'; transcript: string }) => {
+    const run = gradeChain.current.then(async () => {
+      const res = await apiPost<GradeResponse>(`/api/lessons/${params.id}/grade`, {
+        attemptId: attemptIdRef.current || undefined,
+        sectionId,
+        answer,
+      });
+      attemptIdRef.current = res.attemptId;
+      setAttemptId(res.attemptId);
+      return res;
+    });
+    gradeChain.current = run.catch(() => undefined);
+    return run;
+  }, [params.id]);
+
+  const handleGraded = useCallback(async (
+    kind: string,
+    answer: { kind: 'choice'; index: number } | { kind: 'tokens'; tokens: string[] },
+    xp = 10,
+  ): Promise<GradeResponse | null> => {
+    if (answered) return null;
     setAnswered(true);
-    setLastCorrect(correct);
-    record({ kind, correct });
-    if (correct) {
-      setXpFloat(`+${xp} XP`);
-      setTimeout(() => setXpFloat(null), 1200);
+    try {
+      const res = await gradeOnServer(current?.id ?? 0, answer);
+      setLastCorrect(res.correct);
+      if (res.correct) {
+        setXpFloat(`+${xp} XP`);
+        setTimeout(() => setXpFloat(null), 1200);
+      }
+      return res;
+    } catch (e) {
+      toastError('پاسخ روی سرور ثبت نشد', e instanceof Error ? e.message : '');
+      return null;
     }
-  }, [answered, record]);
+  }, [answered, current?.id, gradeOnServer, toastError]);
 
-  const handleSpeakResult = useCallback((score: number, transcript: string) => {
-    record({ kind: 'speak', score, correct: score >= 60 });
-  }, [record]);
+  const handleSpeakResult = useCallback(async (localScore: number, transcript: string): Promise<number | null> => {
+    const text = transcript.trim();
+    if (!text) return null; // skipped — nothing was heard, so nothing is recorded
+    setAnswered(true);
+    try {
+      const res = await gradeOnServer(current?.id ?? 0, { kind: 'speak', transcript: text });
+      setLastCorrect(res.correct);
+      return res.score;
+    } catch (e) {
+      toastError('نتیجهٔ گفتار روی سرور ثبت نشد', e instanceof Error ? e.message : '');
+      setLastCorrect(localScore >= 60);
+      return null;
+    }
+  }, [current?.id, gradeOnServer, toastError]);
 
   if (error) {
     return (
@@ -154,7 +197,8 @@ export default function LessonPlayerPage() {
               <span className="badge bg-orange-500/10 text-orange-600 dark:text-orange-400">🔥 زنجیره: {toPersianDigits(done.streak)} روز</span>
               <span className="badge bg-brand-500/10 text-brand-600 dark:text-brand-300">⚡ مجموع: {toPersianDigits(done.totalXp.toLocaleString('en-US'))} XP</span>
               {done.vocabAdded > 0 ? <span className="badge bg-accent-500/10 text-accent-600 dark:text-accent-400">📚 {toPersianDigits(done.vocabAdded)} واژه به جعبهٔ مرور اضافه شد</span> : null}
-              {done.leveledUp ? <span className="badge bg-gold-400/15 text-amber-600 dark:text-amber-300">🎉 ارتقای سطح!</span> : null}
+              {done.leveledUp ? <span className="badge bg-gold-400/15 text-amber-600 dark:text-amber-300">🎉 ارتقای سطح به {done.level}!</span> : null}
+              {done.levelDown ? <span className="badge bg-slate-500/10 text-slate-600 dark:text-slate-300">سطح فعلی بر اساس عملکرد: {done.level}</span> : null}
             </div>
 
             {done.newAchievements.length ? (
@@ -264,7 +308,7 @@ export default function LessonPlayerPage() {
               key={current.id}
               payload={current.payload}
               answered={answered}
-              onAnswer={(correct) => handleGraded('image_choose', correct)}
+              onAnswer={(answer) => handleGraded('image_choose', answer)}
               onNext={goNext}
             />
           )}
@@ -273,7 +317,7 @@ export default function LessonPlayerPage() {
               key={current.id}
               payload={current.payload}
               answered={answered}
-              onAnswer={(correct) => handleGraded('listen_choose', correct)}
+              onAnswer={(answer) => handleGraded('listen_choose', answer)}
               onNext={goNext}
             />
           )}
@@ -282,7 +326,7 @@ export default function LessonPlayerPage() {
               key={current.id}
               payload={current.payload}
               answered={answered}
-              onAnswer={(correct) => handleGraded('build_sentence', correct, 15)}
+              onAnswer={(answer) => handleGraded('build_sentence', answer, 15)}
               onNext={goNext}
             />
           )}
@@ -294,7 +338,7 @@ export default function LessonPlayerPage() {
               key={current.id}
               payload={current.payload}
               answered={answered}
-              onAnswer={(correct) => handleGraded('fill_blank', correct)}
+              onAnswer={(answer) => handleGraded('fill_blank', answer)}
               onNext={goNext}
             />
           )}
@@ -306,7 +350,7 @@ export default function LessonPlayerPage() {
               key={current.id}
               payload={current.payload}
               answered={answered}
-              onResult={(score, transcript) => { handleSpeakResult(score, transcript); }}
+              onResult={handleSpeakResult}
               onNext={goNext}
             />
           )}
@@ -387,6 +431,7 @@ function InfoSection({ titleFa, bodyFa, isFinal, onNext, lessonTitle }: { titleF
 // ─────────────────────────── Vocab card ───────────────────────────
 function VocabCardSection({ payload, onNext }: { payload: Record<string, unknown>; onNext: () => void }) {
   const [showFa, setShowFa] = useState(false);
+  const { speakMeaning } = usePersianVoice();
   const word = String(payload.word || '');
   const ipa = String(payload.ipa || '');
   const meaningFa = String(payload.meaningFa || '');
@@ -413,10 +458,13 @@ function VocabCardSection({ payload, onNext }: { payload: Record<string, unknown
         </div>
         <SpeakButton text={word} size="lg" variant="solid" rate={0.85} label="گوش بده" />
         {!showFa ? (
-          <button onClick={() => setShowFa(true)} className="btn-ghost btn-sm text-xs"><Eye className="h-3.5 w-3.5" /> نمایش معنی فارسی</button>
+          <button onClick={() => { setShowFa(true); speakMeaning(meaningFa); }} className="btn-ghost btn-sm text-xs"><Eye className="h-3.5 w-3.5" /> نمایش معنی فارسی</button>
         ) : (
           <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md space-y-3 text-center">
-            <p className="text-lg font-bold text-brand-600 dark:text-brand-300">{meaningFa}</p>
+            <p className="flex items-center justify-center gap-2 text-lg font-bold text-brand-600 dark:text-brand-300">
+              {meaningFa}
+              <SpeakMeaningButton meaningFa={meaningFa} size="sm" />
+            </p>
             <div className="card-soft p-4 text-right">
               <p className="en-block text-sm font-semibold" dir="ltr">{exampleEn}</p>
               <div className="mt-1.5 flex items-center justify-between gap-2">
@@ -441,23 +489,34 @@ function VocabCardSection({ payload, onNext }: { payload: Record<string, unknown
 }
 
 // ─────────────────────────── Image choose ───────────────────────────
+type ChoiceAnswer = { kind: 'choice'; index: number };
+type TokensAnswer = { kind: 'tokens'; tokens: string[] };
+type AnswerResult = GradeResponse | null;
+
 function ImageChooseSection({ payload, answered, onAnswer, onNext }: {
-  payload: Record<string, unknown>; answered: boolean; onAnswer: (correct: boolean) => void; onNext: () => void;
+  payload: Record<string, unknown>; answered: boolean; onAnswer: (answer: ChoiceAnswer) => Promise<AnswerResult>; onNext: () => void;
 }) {
   const target = payload.target as { word: string; imageKey: string; meaningFa: string };
   const options = payload.options as Array<{ word: string; imageKey: string }>;
-  const answerIndex = Number(payload.answerIndex ?? 0);
   const explanationFa = String(payload.explanationFa || '');
   const [selected, setSelected] = useState<number | null>(null);
+  const [verdict, setVerdict] = useState<{ correct: boolean; correctIndex: number } | null>(null);
+  const { speakMeaning } = usePersianVoice();
 
-  const choose = (i: number) => {
-    if (answered) return;
+  const choose = async (i: number) => {
+    if (answered || selected !== null) return;
     setSelected(i);
-    const correct = i === answerIndex;
-    onAnswer(correct);
-    if (correct) speak(target.word, { rate: 0.85 });
+    const res = await onAnswer({ kind: 'choice', index: i });
+    const correct = res ? res.correct : false;
+    setVerdict({ correct, correctIndex: typeof res?.correctIndex === 'number' ? res.correctIndex : -1 });
+    if (correct) {
+      // English word first, then the Persian meaning (chained so the Persian
+      // voice does not cut the English pronunciation off mid-word).
+      speak(target.word, { rate: 0.85, onEnd: () => speakMeaning(target.meaningFa) });
+    }
   };
 
+  const revealed = verdict !== null;
   return (
     <div className="card p-5 sm:p-7">
       <p className="text-center text-xs font-semibold text-[var(--fg-muted)]">{String(payload.prompt || 'کدام تصویر با این واژه مطابقت دارد؟')}</p>
@@ -465,46 +524,53 @@ function ImageChooseSection({ payload, answered, onAnswer, onNext }: {
         <h2 className="en text-3xl font-black" dir="ltr">{target.word}</h2>
         <SpeakButton text={target.word} size="sm" variant="soft" rate={0.8} />
       </div>
-      <div className={cn('mt-6 grid gap-4 sm:grid-cols-3', selected !== null && selected !== answerIndex && 'animate-shake')}>
+      <div className={cn('mt-6 grid gap-4 sm:grid-cols-3', revealed && selected !== verdict.correctIndex && 'animate-shake')}>
         {options.map((o, i) => (
-          <button key={i} onClick={() => choose(i)} disabled={answered} className="flex flex-col items-center gap-2 rounded-2xl p-2">
+          <button key={i} onClick={() => choose(i)} disabled={answered || revealed} className="flex flex-col items-center gap-2 rounded-2xl p-2">
             <PictureCard
               imageKey={o.imageKey}
               size="lg"
               selected={selected === i}
-              disabled={answered}
-              state={answered ? (i === answerIndex ? 'correct' : selected === i ? 'wrong' : 'idle') : selected === i ? 'idle' : 'idle'}
+              disabled={answered || revealed}
+              state={revealed ? (i === verdict.correctIndex ? 'correct' : selected === i ? 'wrong' : 'idle') : selected === i ? 'idle' : 'idle'}
             />
           </button>
         ))}
       </div>
-      {answered ? <Explanation text={explanationFa} correct={selected === answerIndex} /> : null}
+      {revealed ? <Explanation text={explanationFa} correct={verdict.correct} /> : null}
     </div>
   );
 }
 
 // ─────────────────────────── Listen choose ───────────────────────────
 function ListenChooseSection({ payload, answered, onAnswer, onNext }: {
-  payload: Record<string, unknown>; answered: boolean; onAnswer: (correct: boolean) => void; onNext: () => void;
+  payload: Record<string, unknown>; answered: boolean; onAnswer: (answer: ChoiceAnswer) => Promise<AnswerResult>; onNext: () => void;
 }) {
   const audioText = String(payload.audioText || '');
   const options = (payload.options as string[]) || [];
-  const answerIndex = Number(payload.answerIndex ?? 0);
   const explanationFa = String(payload.explanationFa || '');
+  const translationFa = String(payload.translationFa || '');
   const [selected, setSelected] = useState<number | null>(null);
+  const [verdict, setVerdict] = useState<{ correct: boolean; correctIndex: number } | null>(null);
   const [plays, setPlays] = useState(0);
+  const { speakMeaning } = usePersianVoice();
 
   const play = () => {
     setPlays((p) => p + 1);
     speak(audioText, { rate: 0.8 });
   };
 
-  const choose = (i: number) => {
-    if (answered) return;
+  const choose = async (i: number) => {
+    if (answered || selected !== null) return;
     setSelected(i);
-    onAnswer(i === answerIndex);
+    const res = await onAnswer({ kind: 'choice', index: i });
+    const correct = res ? res.correct : false;
+    setVerdict({ correct, correctIndex: typeof res?.correctIndex === 'number' ? res.correctIndex : -1 });
+    // The learner just picked the word they heard → read its Persian meaning.
+    if (correct) speakMeaning(translationFa);
   };
 
+  const revealed = verdict !== null;
   return (
     <div className="card p-5 sm:p-7">
       <p className="text-center text-xs font-semibold text-[var(--fg-muted)]">{String(payload.prompt || 'به صدا گوش بده و واژه‌ای را که می‌شنوی انتخاب کن.')}</p>
@@ -517,19 +583,19 @@ function ListenChooseSection({ payload, answered, onAnswer, onNext }: {
       </div>
       <div className="mt-6 grid gap-3 sm:grid-cols-3">
         {options.map((opt, i) => {
-          const isCorrect = i === answerIndex;
+          const isCorrect = revealed && i === verdict.correctIndex;
           const isSel = selected === i;
           return (
             <button
               key={`${opt}-${i}`}
               onClick={() => choose(i)}
-              disabled={answered}
+              disabled={answered || revealed}
               className={cn(
                 'en rounded-2xl border-2 px-4 py-4 text-base font-bold transition-all',
-                !answered && 'hover:-translate-y-0.5 hover:border-brand-400 hover:shadow-soft',
-                answered && isCorrect && 'border-accent-500 bg-accent-500/10 text-accent-700 dark:text-accent-300',
-                answered && isSel && !isCorrect && 'border-rose-500 bg-rose-500/10 text-rose-600 dark:text-rose-400',
-                !answered && isSel && 'border-brand-500',
+                !revealed && 'hover:-translate-y-0.5 hover:border-brand-400 hover:shadow-soft',
+                revealed && isCorrect && 'border-accent-500 bg-accent-500/10 text-accent-700 dark:text-accent-300',
+                revealed && isSel && !isCorrect && 'border-rose-500 bg-rose-500/10 text-rose-600 dark:text-rose-400',
+                !revealed && isSel && 'border-brand-500',
               )}
               dir="ltr"
             >
@@ -538,73 +604,83 @@ function ListenChooseSection({ payload, answered, onAnswer, onNext }: {
           );
         })}
       </div>
-      {answered ? <Explanation text={explanationFa} correct={selected === answerIndex} /> : null}
+      {revealed ? <Explanation text={explanationFa} correct={verdict.correct} /> : null}
     </div>
   );
 }
 
 // ─────────────────────────── Build sentence ───────────────────────────
 function BuildSentenceSection({ payload, answered, onAnswer, onNext }: {
-  payload: Record<string, unknown>; answered: boolean; onAnswer: (correct: boolean) => void; onNext: () => void;
+  payload: Record<string, unknown>; answered: boolean; onAnswer: (answer: TokensAnswer) => Promise<AnswerResult>; onNext: () => void;
 }) {
   const tokens = (payload.tokens as string[]) || [];
-  const answer = (payload.answer as string[]) || [];
   const translation = String(payload.translation || '');
   const explanationFa = String(payload.explanationFa || '');
   const [picked, setPicked] = useState<number[]>([]);
   const [showHint, setShowHint] = useState(false);
+  const [verdict, setVerdict] = useState<{ correct: boolean; correctTokens: string[] } | null>(null);
+  const { speakMeaning } = usePersianVoice();
 
   const pick = (i: number) => {
-    if (answered || picked.includes(i)) return;
+    if (answered || verdict || picked.includes(i)) return;
     setPicked((p) => [...p, i]);
   };
   const unpick = (i: number) => {
-    if (answered) return;
+    if (answered || verdict) return;
     setPicked((p) => p.filter((x) => x !== i));
   };
-  const check = () => {
-    const made = picked.map((i) => tokens[i]).join(' ');
-    const correct = normalizeSentence(made) === normalizeSentence(answer.join(' '));
-    onAnswer(correct);
-    if (correct) speak(answer.join(' '), { rate: 0.9 });
+  const check = async () => {
+    if (answered || verdict) return;
+    const built = picked.map((i) => tokens[i]);
+    const res = await onAnswer({ kind: 'tokens', tokens: built });
+    const correct = res ? res.correct : false;
+    const correctTokens = res && Array.isArray(res.correctTokens) ? res.correctTokens : [];
+    setVerdict({ correct, correctTokens });
+    if (correct) {
+      speak(correctTokens.join(' ') || built.join(' '), { rate: 0.9, onEnd: () => speakMeaning(translation) });
+    }
   };
 
   const remaining = tokens.map((t, i) => ({ t, i })).filter(({ i }) => !picked.includes(i));
+  const revealed = verdict !== null;
 
   return (
     <div className="card p-5 sm:p-7">
       <p className="text-center text-xs font-semibold text-[var(--fg-muted)]">{String(payload.promptFa || 'واژه‌ها را مرتب کن تا جملهٔ درست ساخته شود.')}</p>
       <div className="mt-2 flex items-center justify-center gap-2 text-center">
         <p className="text-sm font-semibold text-brand-600 dark:text-brand-300">{translation}</p>
-        <button onClick={() => setShowHint((s) => !s)} className="text-[11px] text-[var(--fg-subtle)] underline">{showHint ? 'پنهان' : 'راهنما'}</button>
+        {translation ? <SpeakMeaningButton meaningFa={translation} size="sm" /> : null}
+        {!revealed ? <button onClick={() => setShowHint((s) => !s)} className="text-[11px] text-[var(--fg-subtle)] underline">{showHint ? 'پنهان' : 'راهنما'}</button> : null}
       </div>
-      {showHint ? <p className="en mt-2 text-center text-xs text-[var(--fg-subtle)]" dir="ltr">Starts with: “{answer[0]}”</p> : null}
+      {showHint && !revealed && picked.length === 0 && tokens.length ? <p className="en mt-2 text-center text-xs text-[var(--fg-subtle)]" dir="ltr">Starts with: “{tokens[0]}”</p> : null}
 
       {/* Answer tray */}
-      <div dir="ltr" className={cn('mt-6 flex min-h-[64px] flex-wrap content-start items-center gap-2 rounded-2xl border-2 border-dashed bg-[var(--bg-soft)] p-3', answered && 'border-solid', answered && picked.map((i) => tokens[i]).join(' ') === answer.join(' ') ? 'border-accent-500' : answered ? 'border-rose-400' : '')}>
+      <div dir="ltr" className={cn('mt-6 flex min-h-[64px] flex-wrap content-start items-center gap-2 rounded-2xl border-2 border-dashed bg-[var(--bg-soft)] p-3', revealed && 'border-solid', revealed && (verdict.correct ? 'border-accent-500' : 'border-rose-400'))}>
         {picked.length === 0 ? <span className="px-2 text-xs text-[var(--fg-subtle)]">Words appear here…</span> : picked.map((i) => (
-          <button key={i} onClick={() => unpick(i)} disabled={answered} className="en rounded-xl border border-brand-300 bg-brand-500/10 px-3 py-2 text-sm font-bold text-brand-700 transition hover:bg-brand-500/20 dark:text-brand-200">
+          <button key={i} onClick={() => unpick(i)} disabled={answered || revealed} className="en rounded-xl border border-brand-300 bg-brand-500/10 px-3 py-2 text-sm font-bold text-brand-700 transition hover:bg-brand-500/20 dark:text-brand-200">
             {tokens[i]}
           </button>
         ))}
       </div>
 
       {/* Token bank */}
-      <div dir="ltr" className="mt-4 flex flex-wrap justify-center gap-2">
-        {remaining.map(({ t, i }) => (
-          <button key={i} onClick={() => pick(i)} disabled={answered} className="en rounded-xl border-2 bg-[var(--bg-card)] px-3.5 py-2 text-sm font-semibold transition hover:-translate-y-0.5 hover:border-brand-400 hover:shadow-soft">
-            {t}
-          </button>
-        ))}
-      </div>
+      {!revealed ? (
+        <div dir="ltr" className="mt-4 flex flex-wrap justify-center gap-2">
+          {remaining.map(({ t, i }) => (
+            <button key={i} onClick={() => pick(i)} disabled={answered && !revealed} className="en rounded-xl border-2 bg-[var(--bg-card)] px-3.5 py-2 text-sm font-semibold transition hover:-translate-y-0.5 hover:border-brand-400 hover:shadow-soft">
+              {t}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
-      {!answered ? (
+      {!revealed ? (
         <button onClick={check} disabled={picked.length === 0} className="btn-primary mx-auto mt-6 flex px-8">بررسی <Check className="h-4 w-4" /></button>
       ) : (
         <>
-          <Explanation text={explanationFa} correct={normalizeSentence(picked.map((i) => tokens[i]).join(' ')) === normalizeSentence(answer.join(' '))} />
-          {normalizeSentence(picked.map((i) => tokens[i]).join(' ')) !== normalizeSentence(answer.join(' ')) ? (
-            <p className="en mt-3 rounded-xl bg-accent-500/10 p-3 text-center text-sm font-bold text-accent-700 dark:text-accent-300" dir="ltr">{answer.join(' ')}</p>
+          <Explanation text={explanationFa} correct={verdict.correct} />
+          {!verdict.correct && verdict.correctTokens.length ? (
+            <p className="en mt-3 rounded-xl bg-accent-500/10 p-3 text-center text-sm font-bold text-accent-700 dark:text-accent-300" dir="ltr">{verdict.correctTokens.join(' ')}</p>
           ) : null}
         </>
       )}
@@ -645,7 +721,10 @@ function GrammarNoteSection({ payload, onNext }: { payload: Record<string, unkno
               <div key={i} className="flex items-center justify-between gap-3 rounded-xl border bg-[var(--bg-card)] p-3">
                 <div className="min-w-0">
                   <p className="en-block text-sm font-semibold" dir="ltr">{ex.en}</p>
-                  <p className="mt-0.5 text-xs text-[var(--fg-muted)]">{ex.fa}</p>
+                  <p className="mt-0.5 flex items-center gap-2 text-xs text-[var(--fg-muted)]">
+                    {ex.fa}
+                    {ex.fa ? <SpeakMeaningButton meaningFa={ex.fa} size="sm" /> : null}
+                  </p>
                 </div>
                 <SpeakButton text={ex.en} size="sm" />
               </div>
@@ -676,21 +755,24 @@ function GrammarNoteSection({ payload, onNext }: { payload: Record<string, unkno
 
 // ─────────────────────────── Fill blank ───────────────────────────
 function FillBlankSection({ payload, answered, onAnswer, onNext }: {
-  payload: Record<string, unknown>; answered: boolean; onAnswer: (correct: boolean) => void; onNext: () => void;
+  payload: Record<string, unknown>; answered: boolean; onAnswer: (answer: ChoiceAnswer) => Promise<AnswerResult>; onNext: () => void;
 }) {
   const sentence = String(payload.sentence || '');
   const options = (payload.options as string[]) || [];
-  const answerIndex = Number(payload.answerIndex ?? 0);
   const explanationFa = String(payload.explanationFa || '');
   const [selected, setSelected] = useState<number | null>(null);
+  const [verdict, setVerdict] = useState<{ correct: boolean; correctIndex: number } | null>(null);
 
-  const choose = (i: number) => {
-    if (answered) return;
+  const choose = async (i: number) => {
+    if (answered || selected !== null) return;
     setSelected(i);
-    onAnswer(i === answerIndex);
+    const res = await onAnswer({ kind: 'choice', index: i });
+    const correct = res ? res.correct : false;
+    setVerdict({ correct, correctIndex: typeof res?.correctIndex === 'number' ? res.correctIndex : -1 });
   };
 
   const parts = sentence.split('___');
+  const revealed = verdict !== null;
 
   return (
     <div className="card p-5 sm:p-7">
@@ -698,27 +780,27 @@ function FillBlankSection({ payload, answered, onAnswer, onNext }: {
       <div className="mt-5 rounded-2xl bg-[var(--bg-soft)] p-5 text-center">
         <p className="en text-lg font-bold leading-relaxed sm:text-xl" dir="ltr">
           {parts[0]}
-          <span className={cn('mx-1 inline-block min-w-[70px] rounded-lg border-b-4 px-2 pb-0.5 text-center', answered ? (selected === answerIndex ? 'border-accent-500 text-accent-600' : 'border-rose-500 text-rose-600') : 'border-brand-400 text-brand-500')}>
-            {answered || selected !== null ? (selected !== null ? options[selected] : '___') : '___'}
+          <span className={cn('mx-1 inline-block min-w-[70px] rounded-lg border-b-4 px-2 pb-0.5 text-center', revealed ? (verdict.correct ? 'border-accent-500 text-accent-600' : 'border-rose-500 text-rose-600') : 'border-brand-400 text-brand-500')}>
+            {revealed || selected !== null ? (selected !== null ? options[selected] : '___') : '___'}
           </span>
           {parts[1] || ''}
         </p>
       </div>
       <div className="mt-5 grid gap-2.5 sm:grid-cols-2">
         {options.map((opt, i) => {
-          const isCorrect = i === answerIndex;
+          const isCorrect = revealed && i === verdict.correctIndex;
           const isSel = selected === i;
           return (
             <button
               key={`${opt}-${i}`}
               onClick={() => choose(i)}
-              disabled={answered}
+              disabled={answered || revealed}
               className={cn(
                 'en rounded-xl border-2 px-4 py-3 text-sm font-bold transition-all',
-                !answered && 'hover:-translate-y-0.5 hover:border-brand-400 hover:shadow-soft',
-                answered && isCorrect && 'border-accent-500 bg-accent-500/10 text-accent-700 dark:text-accent-300',
-                answered && isSel && !isCorrect && 'border-rose-500 bg-rose-500/10 text-rose-600 dark:text-rose-400',
-                !answered && isSel && 'border-brand-500',
+                !revealed && 'hover:-translate-y-0.5 hover:border-brand-400 hover:shadow-soft',
+                revealed && isCorrect && 'border-accent-500 bg-accent-500/10 text-accent-700 dark:text-accent-300',
+                revealed && isSel && !isCorrect && 'border-rose-500 bg-rose-500/10 text-rose-600 dark:text-rose-400',
+                !revealed && isSel && 'border-brand-500',
               )}
               dir="ltr"
             >
@@ -727,7 +809,7 @@ function FillBlankSection({ payload, answered, onAnswer, onNext }: {
           );
         })}
       </div>
-      {answered ? <Explanation text={explanationFa} correct={selected === answerIndex} /> : null}
+      {revealed ? <Explanation text={explanationFa} correct={verdict.correct} /> : null}
     </div>
   );
 }
@@ -766,7 +848,12 @@ function DialogueSection({ payload, onNext }: { payload: Record<string, unknown>
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] font-bold text-brand-600 dark:text-brand-300">{l.speaker}</p>
                 <p className="en mt-1 text-sm font-semibold leading-relaxed sm:text-base" dir="ltr">{l.en}</p>
-                {showFa ? <p className="mt-1 text-xs text-[var(--fg-muted)]">{l.fa}</p> : null}
+                {showFa ? (
+                  <p className="mt-1 flex items-center gap-2 text-xs text-[var(--fg-muted)]">
+                    {l.fa}
+                    {l.fa ? <SpeakMeaningButton meaningFa={l.fa} size="sm" /> : null}
+                  </p>
+                ) : null}
               </div>
               <SpeakButton text={l.en} size="sm" rate={0.9} />
             </div>
@@ -783,7 +870,7 @@ function DialogueSection({ payload, onNext }: { payload: Record<string, unknown>
 
 // ─────────────────────────── Speak ───────────────────────────
 function SpeakSection({ payload, answered, onResult, onNext }: {
-  payload: Record<string, unknown>; answered: boolean; onResult: (score: number, transcript: string) => void; onNext: () => void;
+  payload: Record<string, unknown>; answered: boolean; onResult: (score: number, transcript: string) => Promise<number | null>; onNext: () => void;
 }) {
   const text = String(payload.text || '');
   const translationFa = String(payload.translationFa || '');
@@ -793,6 +880,7 @@ function SpeakSection({ payload, answered, onResult, onNext }: {
   const [err, setErr] = useState('');
   const [doneLocal, setDoneLocal] = useState(false);
   const [selfScore, setSelfScore] = useState<number | null>(null);
+  const [pending, setPending] = useState(false);
   const recRef = useRef<ReturnType<typeof createRecognizer>>(null);
   const supported = typeof window !== 'undefined' && recognitionSupported();
 
@@ -826,19 +914,13 @@ function SpeakSection({ payload, answered, onResult, onNext }: {
   };
 
   const finish = (spoken: string) => {
-    const clean = normalizeSentence(spoken);
-    const targetWords = normalizeSentence(text).split(' ');
-    const spokenWords = clean.split(' ').filter(Boolean);
-    let matched = 0;
-    const used = new Set<number>();
-    for (const w of targetWords) {
-      const idx = spokenWords.findIndex((sw, i) => !used.has(i) && (sw === w || sw.replace(/[^a-z]/g, '') === w.replace(/[^a-z]/g, '')));
-      if (idx >= 0) { used.add(idx); matched += 1; }
-    }
-    const score = Math.round((matched / Math.max(1, targetWords.length)) * 100);
-    setSelfScore(score);
     setDoneLocal(true);
-    onResult(score, spoken);
+    setPending(true);
+    // The server re-scores the transcript against the target sentence.
+    void onResult(0, spoken).then((serverScore) => {
+      setPending(false);
+      setSelfScore(typeof serverScore === 'number' ? serverScore : 0);
+    });
   };
 
   return (
@@ -846,7 +928,10 @@ function SpeakSection({ payload, answered, onResult, onNext }: {
       <div className="flex items-center gap-2 text-xs font-semibold text-accent-600 dark:text-accent-400"><Mic className="h-4 w-4" /> حالا نوبت توست — با صدای بلند بگو</div>
       <div className="mt-4 rounded-2xl bg-[var(--bg-soft)] p-5 text-center">
         <p className="en text-lg font-bold leading-relaxed sm:text-xl" dir="ltr">{text}</p>
-        <p className="mt-2 text-xs text-[var(--fg-muted)]">{translationFa}</p>
+        <p className="mt-2 flex items-center justify-center gap-2 text-xs text-[var(--fg-muted)]">
+          {translationFa}
+          {translationFa ? <SpeakMeaningButton meaningFa={translationFa} size="sm" /> : null}
+        </p>
         <div className="mt-3 flex justify-center"><SpeakButton text={text} size="sm" variant="soft" label="اول گوش بده" rate={0.9} /></div>
       </div>
       {tipFa ? <p className="mt-3 text-xs text-[var(--fg-muted)]">💡 {tipFa}</p> : null}
@@ -873,24 +958,30 @@ function SpeakSection({ payload, answered, onResult, onNext }: {
         ) : null}
         {err ? <p className="max-w-sm text-center text-xs leading-6 text-rose-500">{err}</p> : null}
 
-        {doneLocal && selfScore !== null ? (
+        {doneLocal ? (
           <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="w-full max-w-md rounded-2xl border p-4 text-center">
             <p className="text-xs text-[var(--fg-muted)]">نتیجهٔ گفتار تو</p>
-            <p className="mt-1 text-3xl font-black" style={{ color: scoreColor(selfScore) }}>{toPersianDigits(selfScore)}٪</p>
-            {transcript ? <p className="en mt-1.5 text-xs text-[var(--fg-muted)]" dir="ltr">شنیده شد: “{transcript}”</p> : null}
-            <p className="mt-2 text-xs leading-6 text-[var(--fg-muted)]">
-              {selfScore >= 80 ? 'فوق‌العاده! تلفظ جملهٔ فارسی‌زبان‌پسند دقیقی داشتی.' : selfScore >= 50 ? 'خوب بود! جمله را یک بار دیگر با سرعت کمتر تکرار کن.' : 'نگران نباش — دوباره گوش بده و آهسته‌تر تکرار کن.'}
-            </p>
+            {pending || selfScore === null ? (
+              <div className="mt-2 flex items-center justify-center gap-2 text-xs text-[var(--fg-muted)]"><Spinner className="h-4 w-4" /> در حال ارزیابی روی سرور…</div>
+            ) : (
+              <>
+                <p className="mt-1 text-3xl font-black" style={{ color: scoreColor(selfScore) }}>{toPersianDigits(selfScore)}٪</p>
+                {transcript ? <p className="en mt-1.5 text-xs text-[var(--fg-muted)]" dir="ltr">شنیده شد: “{transcript}”</p> : null}
+                <p className="mt-2 text-xs leading-6 text-[var(--fg-muted)]">
+                  {selfScore >= 80 ? 'فوق‌العاده! تلفظ جملهٔ فارسی‌زبان‌پسند دقیقی داشتی.' : selfScore >= 50 ? 'خوب بود! جمله را یک بار دیگر با سرعت کمتر تکرار کن.' : 'نگران نباش — دوباره گوش بده و آهسته‌تر تکرار کن.'}
+                </p>
+              </>
+            )}
           </motion.div>
         ) : null}
       </div>
 
       {!doneLocal ? (
-        <button onClick={() => { setSelfScore(0); setDoneLocal(true); onResult(0, ''); }} className="mx-auto mt-5 block text-[11px] text-[var(--fg-subtle)] underline">
+        <button onClick={() => { setSelfScore(0); setDoneLocal(true); void onResult(0, ''); }} className="mx-auto mt-5 block text-[11px] text-[var(--fg-subtle)] underline">
           نمی‌توانم ضبط کنم — رد کردن این بخش
         </button>
       ) : (
-        <button onClick={onNext} className="btn-primary mt-6 w-full">ادامه <ArrowLeft className="h-4 w-4" /></button>
+        <button onClick={onNext} disabled={pending} className="btn-primary mt-6 w-full">ادامه <ArrowLeft className="h-4 w-4" /></button>
       )}
     </div>
   );

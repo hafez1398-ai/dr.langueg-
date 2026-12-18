@@ -1,0 +1,19 @@
+# build context exclusions
+node_modules
+.next
+.git
+.gitignore
+.data
+data
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.tsbuildinfo
+coverage
+.env
+.env.*
+!.env.example
+.DS_Store
+*.pem
+LinguaAI-*.ps1

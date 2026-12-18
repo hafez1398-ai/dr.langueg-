@@ -2,20 +2,22 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { User, Save, Lock, Target, Clock, TrendingUp, Check, Sun, Moon, Volume2, Play } from 'lucide-react';
-import { apiGet, apiPut } from '@/lib/client-api';
+import { User, Save, Lock, Target, Clock, TrendingUp, Check, Sun, Moon, Volume2, Play, Languages, RotateCcw, ShieldAlert } from 'lucide-react';
+import { apiGet, apiPost, apiPut } from '@/lib/client-api';
 import { useToast } from '@/components/toast';
 import { useTheme } from '@/components/theme-provider';
-import { PageHeader, Spinner, Avatar, LevelBadge, ProgressBar } from '@/components/ui';
+import { PageHeader, Spinner, Avatar, LevelBadge, ProgressBar, Modal } from '@/components/ui';
 import { toPersianDigits, formatFaDate } from '@/lib/persian';
 import { speak, listEnglishVoices } from '@/lib/speech';
+import { usePersianVoice } from '@/components/persian-voice-provider';
 import {  cn, CEFR_META, type Cefr , formatMinutes } from '@/lib/utils';
 
 interface ProfileUser {
   id: number; email: string; name: string; role: string; avatar_color: string; level: string; placement_level: string | null;
   plan: string; daily_goal_minutes: number; created_at: string;
 }
-interface ProfileInfo { native_language: string; learning_goal: string; interests: string; occupation: string; weekly_hours: number; onboarding_completed: number }
+interface ProfileInfo { native_language: string; learning_goal: string; interests: string; occupation: string; weekly_hours: number; onboarding_completed: number; settings_json?: string }
+interface LevelResetResponse { level: string; previousLevel: string; previousBaseline: string; resetAt: string }
 interface ProfileResponse { user: ProfileUser; profile: ProfileInfo | null }
 
 const AVATAR_COLORS = ['#4562f0', '#12b98f', '#f59e0b', '#ec4899', '#8b5cf6', '#0ea5e9', '#ef4444', '#14b8a6'];
@@ -27,6 +29,7 @@ const PLAN_FA: Record<string, string> = { free: 'رایگان', pro: 'حرفه�
 export default function ProfilePage() {
   const { success, error: toastError, info } = useToast();
   const { theme, toggle } = useTheme();
+  const persianVoice = usePersianVoice();
   const [data, setData] = useState<ProfileResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -44,6 +47,9 @@ export default function ProfilePage() {
   const [changingPw, setChangingPw] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoice, setSelectedVoice] = useState('');
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [resetAt, setResetAt] = useState<string | null>(null);
 
   useEffect(() => {
     apiGet<ProfileResponse>('/api/profile')
@@ -57,6 +63,12 @@ export default function ProfilePage() {
         setInterests(d.profile?.interests || '');
         setWeeklyHours(d.profile?.weekly_hours || 5);
         setNativeLanguage(d.profile?.native_language || 'fa');
+        try {
+          const settings = JSON.parse(d.profile?.settings_json || '{}') as { levelReset?: { at?: string } };
+          setResetAt(settings.levelReset?.at || null);
+        } catch {
+          setResetAt(null);
+        }
       })
       .catch((e) => toastError('خطا', e instanceof Error ? e.message : ''))
       .finally(() => setLoading(false));
@@ -82,6 +94,13 @@ export default function ProfilePage() {
       success('پروفایل ذخیره شد', 'تغییراتت اعمال شد.');
       const d = await apiGet<ProfileResponse>('/api/profile');
       setData(d);
+      // Tell the app shell (header + sidebar) to re-read the user so the new
+      // display name shows immediately instead of after a page reload.
+      try {
+        window.dispatchEvent(new CustomEvent('lingua:profile-updated'));
+      } catch {
+        /* ignore */
+      }
     } catch (e) {
       toastError('خطا در ذخیره', e instanceof Error ? e.message : '');
     } finally {
@@ -108,6 +127,27 @@ export default function ProfilePage() {
     try { localStorage.setItem('lingua-voice', v); } catch { /* ignore */ }
     if (v) speak('Hello! This is your selected English voice.', { rate: 0.9, voiceName: v });
     info('صدای انتخابی ذخیره شد', v ? `صدای «${v}» برای پخش صداها استفاده می‌شود.` : 'صدای پیش‌فرض مرورگر استفاده می‌شود.');
+  };
+
+  const resetLevel = async () => {
+    setResetting(true);
+    try {
+      const res = await apiPost<LevelResetResponse>('/api/level/reset');
+      setResetOpen(false);
+      setResetAt(res.resetAt);
+      success('سطحت به A1 برگشت 🌱', 'از صفر شروع می‌کنی. سابقهٔ فعالیت و امتیازهایت محفوظ است، اما فقط تمرین جدید از این لحظه سطح را بالا می‌برد.');
+      const d = await apiGet<ProfileResponse>('/api/profile');
+      setData(d);
+      try {
+        window.dispatchEvent(new CustomEvent('lingua:profile-updated'));
+      } catch {
+        /* ignore */
+      }
+    } catch (e) {
+      toastError('خطا در بازنشانی سطح', e instanceof Error ? e.message : '');
+    } finally {
+      setResetting(false);
+    }
   };
 
   if (loading) return <div className="grid min-h-[50vh] place-items-center"><Spinner className="h-8 w-8 text-brand-500" /></div>;
@@ -248,6 +288,77 @@ export default function ProfilePage() {
             <p className="mt-2 text-[11px] text-[var(--fg-subtle)]">مرورگر تو صدای انگلیسی قابل انتخابی ندارد یا هنوز بارگذاری نشده است. Chrome یا Edge صدای بهتری دارند.</p>
           )}
         </div>
+
+        <div className="mt-3 rounded-xl bg-[var(--bg-soft)] p-3.5">
+          <div className="flex items-center gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-500/10 text-brand-500"><Languages className="h-5 w-5" /></span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold">پخش فارسی معنی واژه‌ها</p>
+              <p className="text-[11px] text-[var(--fg-muted)]">با انتخاب هر واژه، معنی فارسی آن با صدای فارسی خوانده می‌شود (قابل روشن/خاموش کردن از هر صفحه با دکمهٔ «فارسی» در نوار بالا)</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={persianVoice.enabled}
+              aria-label="پخش فارسی معنی واژه‌ها"
+              onClick={() => {
+                if (!persianVoice.supported) {
+                  toastError('پخش صدا پشتیبانی نمی‌شود', 'مرورگر تو از خواندن متن با صدا پشتیبانی نمی‌کند.');
+                  return;
+                }
+                if (!persianVoice.enabled && !persianVoice.available) {
+                  toastError('صدای فارسی در دسترس نیست', 'مرورگر تو هنوز صدای فارسی ندارد. در Chrome/Edge می‌توانی از تنظیمات سیستم یک صدای فارسی اضافه کنی.');
+                  return;
+                }
+                const next = !persianVoice.enabled;
+                persianVoice.setEnabled(next);
+                if (next) info('پخش فارسی معنی روشن شد', 'هر واژه‌ای که انتخاب کنی، معنی فارسی‌اش خوانده می‌شود.');
+                else info('پخش فارسی معنی خاموش شد', 'دیگر معنی فارسی واژه‌ها به‌صورت خودکار خوانده نمی‌شود.');
+              }}
+              data-persian-voice-profile-toggle=""
+              data-persian-voice-state={!persianVoice.supported ? 'unsupported' : !persianVoice.available && !persianVoice.enabled ? 'no-voice' : persianVoice.enabled ? 'on' : 'off'}
+              className={cn(
+                'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition-colors',
+                persianVoice.enabled ? 'bg-brand-500' : 'bg-[var(--border)]',
+                !persianVoice.supported && 'opacity-50',
+              )}
+            >
+              <span className={cn('h-5 w-5 rounded-full bg-white shadow transition-transform', persianVoice.enabled ? '-translate-x-5' : 'translate-x-0')} />
+            </button>
+          </div>
+          {persianVoice.supported && !persianVoice.available ? (
+            <p className="mt-2 text-[11px] text-[var(--fg-subtle)]">مرورگر تو در حال حاضر صدای فارسی ندارد؛ قابلیت بی‌صدا می‌ماند تا صدای فارسی نصب شود (Chrome یا Edge با زبان فارسی سیستم توصیه می‌شود).</p>
+          ) : null}
+          {!persianVoice.supported ? (
+            <p className="mt-2 text-[11px] text-[var(--fg-subtle)]">مرورگر تو از پخش صدا (Text-to-Speech) پشتیبانی نمی‌کند.</p>
+          ) : null}
+        </div>
+      </section>
+
+      {/* Start from zero */}
+      <section className="card p-5" data-level-reset-card="">
+        <h3 className="mb-1 flex items-center gap-2 text-sm font-bold"><RotateCcw className="h-4 w-4 text-brand-500" /> شروع از صفر (سطح A1)</h3>
+        <p className="text-xs leading-6 text-[var(--fg-muted)]">
+          اگر می‌خواهی از سطح مبتدی و از نو شروع کنی، اینجا سطحت را به A1 برمی‌گردانیم. امتیاز، نشان‌ها و سابقهٔ فعالیتت
+          محفوظ می‌ماند؛ اما از این لحظه سطحت روی A1 می‌ماند و فقط با تمرین واقعیِ جدید بالا می‌رود. با هر بار ورود یا خروج
+          از برنامه هم خودش تغییر نمی‌کند.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <span className="badge bg-[var(--bg-soft)] text-[var(--fg-muted)]">
+            سطح فعلی: <b className="en">{u.level}</b>
+            {u.placement_level ? <> · پایهٔ تعیین سطح: <b className="en">{u.placement_level}</b></> : null}
+          </span>
+          {resetAt ? (
+            <span className="text-[11px] text-[var(--fg-muted)]">آخرین بازنشانی: {formatFaDate(resetAt, { year: 'numeric', month: 'long', day: 'numeric' })}</span>
+          ) : null}
+        </div>
+        <button
+          onClick={() => setResetOpen(true)}
+          className="btn-soft mt-4 text-xs"
+          data-level-reset-open=""
+        >
+          <RotateCcw className="h-4 w-4" /> بازنشانی سطح به A1 و شروع از صفر
+        </button>
       </section>
 
       {/* Security */}
@@ -278,6 +389,32 @@ export default function ProfilePage() {
         <Link href="/placement" className="btn-soft"><Target className="h-4 w-4" /> آزمون تعیین سطح</Link>
         <Link href="/dashboard" className="btn-ghost"><Clock className="h-4 w-4" /> داشبورد</Link>
       </div>
+
+      <Modal
+        open={resetOpen}
+        onClose={() => { if (!resetting) setResetOpen(false); }}
+        title="بازنشانی سطح به A1"
+        footer={
+          <>
+            <button onClick={() => setResetOpen(false)} disabled={resetting} className="btn-ghost">انصراف</button>
+            <button onClick={resetLevel} disabled={resetting} className="btn-danger" data-level-reset-confirm="">
+              {resetting ? <Spinner className="h-4 w-4" /> : <RotateCcw className="h-4 w-4" />} بله، از صفر شروع کن
+            </button>
+          </>
+        }
+      >
+        <div className="flex items-start gap-3 text-sm leading-7">
+          <ShieldAlert className="mt-1 h-5 w-5 shrink-0 text-amber-500" />
+          <div>
+            <p className="font-bold">سطح فعلی تو ({u.level}) به A1 برمی‌گردد.</p>
+            <p className="mt-2 text-xs leading-6 text-[var(--fg-muted)]">
+              • تسلط مهارت‌هایت صفر می‌شود و شواهد قبلی دیگر برای سطح حساب نمی‌شود.<br />
+              • امتیاز، نشان‌ها و سابقهٔ فعالیتت باقی می‌ماند.<br />
+              • سطحت روی A1 ثابت می‌ماند و با بستن/باز کردن برنامه جلو نمی‌رود؛ فقط تمرین واقعیِ جدید آن را بالا می‌برد.
+            </p>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

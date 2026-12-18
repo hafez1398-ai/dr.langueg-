@@ -7,9 +7,13 @@ import {
 } from 'lucide-react';
 import { Logo } from '@/components/logo';
 import { ThemeToggle } from '@/components/theme-provider';
+import { FullscreenToggle } from '@/components/fullscreen-provider';
 import { TokenRedirect } from '@/components/token-redirect';
 import { SCENARIOS } from '@/lib/ai/scenarios';
-import { getDb, safeJson } from '@/lib/db';
+import { getDb } from '@/lib/db';
+import { getFeatures, getSiteSettings } from '@/lib/settings';
+import { resolveSiteBrand } from '@/lib/site-brand';
+import { toPersianDigits } from '@/lib/persian';
 
 const FEATURES = [
   { icon: Eye, title: 'یادگیری تصویری و شهودی', desc: 'هر واژه با تصویر، تلفظ بومی و جملهٔ واقعی؛ بدون ترجمهٔ مستقیم، مثل یک کودک زبان یاد بگیری.', color: '#4562f0' },
@@ -28,11 +32,46 @@ const STEPS = [
 
 function pricingEnabled(): boolean {
   try {
-    const row = getDb().prepare(`SELECT value_json FROM settings WHERE key = 'features'`).get() as { value_json: string } | undefined;
-    const f = safeJson<{ showPricing?: boolean }>(row?.value_json, {});
-    return f.showPricing !== false;
+    return getFeatures(getDb()).showPricing !== false;
   } catch {
     return true;
+  }
+}
+
+function siteBrand() {
+  try {
+    return resolveSiteBrand(getSiteSettings(getDb()));
+  } catch {
+    return resolveSiteBrand(null);
+  }
+}
+
+/** Live content stats for the landing strip — real DB counts, never hard-coded. */
+function landingStats(): Array<{ v: string; l: string }> {
+  const round = (n: number) => (n >= 100 ? Math.floor(n / 10) * 10 : n);
+  try {
+    const db = getDb();
+    const count = (sql: string) => Number((db.prepare(sql).get() as { c: number }).c || 0);
+    const vocab = count(`SELECT COUNT(*) c FROM vocabulary`);
+    const lessons = count(`SELECT COUNT(*) c FROM lessons WHERE is_published = 1`);
+    const grammar = count(`SELECT COUNT(*) c FROM grammar_topics`);
+    const scenarios = SCENARIOS.length;
+    const learners = count(`SELECT COUNT(*) c FROM users WHERE role = 'student' AND status = 'active'`);
+    return [
+      { v: `${toPersianDigits(round(vocab))}+`, l: 'واژهٔ ساختاریافته با IPA و صدا' },
+      { v: toPersianDigits(lessons), l: 'درس تعاملی در ۶ سطح' },
+      { v: toPersianDigits(grammar), l: 'موضوع گرامر با توضیح فارسی' },
+      learners > 0
+        ? { v: `${toPersianDigits(learners)}+`, l: 'زبان‌آموز در حال یادگیری' }
+        : { v: toPersianDigits(scenarios), l: 'سناریوی مکالمهٔ واقعی با AI' },
+    ];
+  } catch {
+    return [
+      { v: '۳۰۰+', l: 'واژهٔ ساختاریافته با IPA و صدا' },
+      { v: '۵۲', l: 'درس تعاملی در ۶ سطح' },
+      { v: '۴۴', l: 'موضوع گرامر با توضیح فارسی' },
+      { v: '۱۱', l: 'سناریوی مکالمهٔ واقعی با AI' },
+    ];
   }
 }
 
@@ -40,6 +79,8 @@ export default async function LandingPage() {
   const user = await getSessionUser();
   if (user) redirect('/dashboard');
   const showPricing = pricingEnabled();
+  const brand = siteBrand();
+  const stats = landingStats();
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-[var(--bg)]">
@@ -47,7 +88,7 @@ export default async function LandingPage() {
       {/* Nav */}
       <header className="sticky top-0 z-40 border-b bg-[var(--bg-soft)]/80 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Logo size="md" href="/" />
+          <Logo size="md" href="/" brand={brand} />
           <nav className="hidden items-center gap-6 text-sm font-medium text-[var(--fg-muted)] md:flex">
             <a href="#features" className="transition hover:text-brand-600">امکانات</a>
             <a href="#how" className="transition hover:text-brand-600">روش یادگیری</a>
@@ -56,6 +97,7 @@ export default async function LandingPage() {
             {showPricing ? <Link href="/pricing" className="transition hover:text-brand-600">طرح‌ها</Link> : null}
           </nav>
           <div className="flex items-center gap-2">
+            <FullscreenToggle />
             <ThemeToggle />
             <Link href="/login" className="btn-ghost btn-sm sm:px-4 sm:py-2 sm:text-sm">ورود</Link>
             <Link href="/register" className="btn-primary btn-sm sm:px-4 sm:py-2 sm:text-sm">شروع رایگان</Link>
@@ -79,7 +121,7 @@ export default async function LandingPage() {
               انگلیسی را <span className="gradient-text">تصویری، شهودی و هوشمند</span> یاد بگیر — بدون ترجمهٔ کلمه‌به‌کلمه
             </h1>
             <p className="mx-auto mt-5 max-w-xl text-base leading-8 text-[var(--fg-muted)] lg:mx-0">
-              <span className="en font-semibold">LINGUA AI</span> یک اکوسیستم کامل است: از تعیین سطح هوشمند و درس‌های تصویری تا آزمایشگاه مکالمه با هوش مصنوعی، اصلاح تلفظ فارسی‌زبانان و برنامهٔ یادگیری اختصاصی که هر روز با تو هماهنگ می‌شود.
+              <span className="en font-semibold">{brand.titleFa}</span> یک اکوسیستم کامل است: از تعیین سطح هوشمند و درس‌های تصویری تا آزمایشگاه مکالمه با هوش مصنوعی، اصلاح تلفظ فارسی‌زبانان و برنامهٔ یادگیری اختصاصی که هر روز با تو هماهنگ می‌شود.
             </p>
             <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row lg:justify-start">
               <Link href="/register" className="btn-primary w-full text-base sm:w-auto">
@@ -131,12 +173,7 @@ export default async function LandingPage() {
         {/* stats strip */}
         <div className="mx-auto max-w-6xl px-4 pb-14 sm:px-6">
           <div className="grid grid-cols-2 gap-3 rounded-3xl border bg-[var(--bg-card)] p-4 shadow-card sm:grid-cols-4 sm:p-6">
-            {[
-              { v: '۳۰۰+', l: 'واژهٔ ساختاریافته با IPA و صدا' },
-              { v: '۵۲', l: 'درس تعاملی در ۶ سطح' },
-              { v: '۴۴', l: 'موضوع گرامر با توضیح فارسی' },
-              { v: '۱۱', l: 'سناریوی مکالمهٔ واقعی با AI' },
-            ].map((s) => (
+            {stats.map((s) => (
               <div key={s.l} className="text-center">
                 <p className="text-2xl font-black text-brand-600 dark:text-brand-300 sm:text-3xl">{s.v}</p>
                 <p className="mt-1 text-xs text-[var(--fg-muted)]">{s.l}</p>
@@ -255,8 +292,8 @@ export default async function LandingPage() {
 
       <footer className="border-t bg-[var(--bg-soft)] py-8">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-center sm:flex-row sm:px-6 sm:text-right">
-          <Logo size="sm" href="/" />
-          <p className="text-xs text-[var(--fg-subtle)]">© ۲۰۲۶ <span className="en">LINGUA AI</span> — همهٔ محتوای آموزشی اختصاصی است.</p>
+          <Logo size="sm" href="/" brand={brand} />
+          <p className="text-xs text-[var(--fg-subtle)]">© ۲۰۲۶ <span className="en">{brand.titleFa}</span> — همهٔ محتوای آموزشی اختصاصی است.</p>
           <div className="flex items-center gap-4 text-xs text-[var(--fg-muted)]">
             {showPricing ? <Link href="/pricing" className="hover:text-brand-600">طرح‌ها</Link> : null}
             <Link href="/login" className="hover:text-brand-600">ورود</Link>

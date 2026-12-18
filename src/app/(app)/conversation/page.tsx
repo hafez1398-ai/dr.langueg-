@@ -8,6 +8,7 @@ import { apiGet } from '@/lib/client-api';
 import { PageHeader, EmptyState, ProgressBar } from '@/components/ui';
 import { DynIcon } from '@/components/icons';
 import { toPersianDigits, timeAgoFa } from '@/lib/persian';
+import { SpeakMeaningButton } from '@/components/speak-meaning-button';
 import { cn, CEFR_META, type Cefr } from '@/lib/utils';
 
 interface ScenarioItem {
@@ -148,7 +149,10 @@ export default function ConversationLabPage() {
                         <div key={ki} className="flex items-center justify-between gap-2 text-[11px]">
                           <div className="min-w-0">
                             <p className="en truncate font-semibold" dir="ltr">{kp.en}</p>
-                            <p className="truncate text-[10px] text-[var(--fg-muted)]">{kp.fa}</p>
+                            <p className="flex items-center gap-1.5 truncate text-[10px] text-[var(--fg-muted)]">
+                              {kp.fa}
+                              {kp.fa ? <SpeakMeaningButton meaningFa={kp.fa} size="sm" className="h-6 w-6" /> : null}
+                            </p>
                           </div>
                           <Volume2 className="h-3.5 w-3.5 shrink-0 cursor-pointer text-brand-500" onClick={() => import('@/lib/speech').then((m) => m.speak(kp.en, { rate: 0.9 }))} />
                         </div>

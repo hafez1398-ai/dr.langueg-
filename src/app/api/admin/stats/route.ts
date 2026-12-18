@@ -1,6 +1,6 @@
 import { getDb, todayStr } from '@/lib/db';
 import { withAuth, ok } from '@/lib/api';
-import { aiConfig } from '@/lib/ai/provider';
+import { publicAiConfig } from '@/lib/ai/provider';
 
 export const runtime = 'nodejs';
 
@@ -59,6 +59,15 @@ export const GET = withAuth(async () => {
     recentUsers,
     topLearners,
     courseProgress,
-    ai: aiConfig(),
+    // Never expose raw API keys here — only the resolved provider status.
+    // (The detailed, still key-free view lives in GET /api/admin/ai.)
+    ai: (() => {
+      const cfg = publicAiConfig();
+      return {
+        provider: cfg.provider,
+        configured: cfg.configured,
+        model: cfg.model,
+      };
+    })(),
   });
 }, { roles: ['admin'] });

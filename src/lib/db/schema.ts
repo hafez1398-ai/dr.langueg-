@@ -476,4 +476,56 @@ CREATE TABLE IF NOT EXISTS audit_log (
   meta_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+
+-- ─────────────────────────────  Server-authoritative grading  ─────────────────────────────
+-- A practice session freezes the exact questions that were served, so the
+-- completion score is computed from stored answers rather than client claims.
+CREATE TABLE IF NOT EXISTS practice_sessions (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  skill TEXT NOT NULL DEFAULT 'mixed',
+  question_ids_json TEXT NOT NULL DEFAULT '[]',
+  started_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  completed_at TEXT,
+  score REAL,
+  result_json TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_practice_sessions_user ON practice_sessions(user_id, started_at);
+
+CREATE TABLE IF NOT EXISTS practice_answers (
+  session_id TEXT NOT NULL REFERENCES practice_sessions(id) ON DELETE CASCADE,
+  question_id INTEGER NOT NULL,
+  answer_index INTEGER NOT NULL DEFAULT -1,
+  correct INTEGER NOT NULL DEFAULT 0,
+  time_ms INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (session_id, question_id)
+);
+
+-- Vocabulary review cards are graded from the exact option list that was shown
+-- (signed receipt), so "correct" is decided by the server, not the client.
+CREATE TABLE IF NOT EXISTS review_receipts (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  vocab_id INTEGER NOT NULL,
+  answer_index INTEGER NOT NULL,
+  option_count INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  used_at TEXT
+);
+
+-- A lesson attempt holds every graded answer submitted during one pass through
+-- the lesson. POST /complete derives the score from these stored answers.
+CREATE TABLE IF NOT EXISTS lesson_attempts (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+  answers_json TEXT NOT NULL DEFAULT '[]',
+  grade_json TEXT,
+  result_json TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  completed_at TEXT,
+  score REAL
+);
+CREATE INDEX IF NOT EXISTS idx_lesson_attempts_user ON lesson_attempts(user_id, lesson_id);
 `;

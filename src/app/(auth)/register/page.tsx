@@ -9,6 +9,7 @@ import { useToast } from '@/components/toast';
 import { apiGet } from '@/lib/client-api';
 import { setAuthToken, checkSessionDetailed } from '@/lib/auth-client';
 import { TokenRedirect } from '@/components/token-redirect';
+import { FullscreenToggle } from '@/components/fullscreen-provider';
 
 const GOALS = [
   { id: 'conversation', label: 'مکالمهٔ روزمره', emoji: '💬' },
@@ -106,9 +107,12 @@ export default function RegisterPage() {
         <div className="mx-auto w-full max-w-md">
           <div className="mb-8 flex items-center justify-between">
             <Logo size="md" href="/" />
-            <Link href="/" className="inline-flex items-center gap-1 text-xs font-medium text-[var(--fg-muted)] hover:text-brand-600">
-              بازگشت <ArrowLeft className="h-3.5 w-3.5" />
-            </Link>
+            <div className="flex items-center gap-2">
+              <FullscreenToggle />
+              <Link href="/" className="inline-flex items-center gap-1 text-xs font-medium text-[var(--fg-muted)] hover:text-brand-600">
+                بازگشت <ArrowLeft className="h-3.5 w-3.5" />
+              </Link>
+            </div>
           </div>
           <h1 className="text-2xl font-extrabold tracking-tight">ساخت حساب کاربری</h1>
           <p className="mt-1.5 text-sm text-[var(--fg-muted)]">رایگان شروع کن؛ فقط چند ثانیه طول می‌کشد.</p>

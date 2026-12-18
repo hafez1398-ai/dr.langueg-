@@ -1,4 +1,5 @@
-import { getDb, safeJson, todayStr } from '@/lib/db';
+import { getDb, todayStr } from '@/lib/db';
+import { getEntitlements } from '@/lib/settings';
 import { withAuth, ok, readJson, fail, enforceRateLimit } from '@/lib/api';
 import { startConversation } from '@/lib/ai/conversation';
 import { getScenario } from '@/lib/ai/scenarios';
@@ -18,10 +19,10 @@ export const POST = withAuth(async ({ user, req }) => {
   if (!scenario) return fail('سناریوی مکالمه پیدا نشد.', 404);
 
   const db = getDb();
-  // Daily session quota from admin settings (limits.conversationDailySessions)
-  const limitsRow = db.prepare(`SELECT value_json FROM settings WHERE key = 'limits'`).get() as { value_json: string } | undefined;
-  const limits = safeJson<{ conversationDailySessions?: number; maxActiveConversations?: number }>(limitsRow?.value_json, {});
-  const dailyLimit = Math.max(1, Number(limits.conversationDailySessions ?? 10));
+  // Quotas derived from admin limits × the learner's active plan (expired plans fall back to free).
+  const planRow = db.prepare(`SELECT plan, plan_expires_at FROM users WHERE id = ?`).get(user.id) as { plan: string; plan_expires_at: string | null } | undefined;
+  const entitlements = getEntitlements(db, planRow || {});
+  const dailyLimit = Math.max(1, entitlements.conversationDailySessions);
   const startedToday = db
     .prepare(`SELECT COUNT(*) c FROM conversation_sessions WHERE user_id = ? AND started_at >= ?`)
     .get(user.id, `${todayStr()}T00:00:00.000Z`) as { c: number };
@@ -30,7 +31,7 @@ export const POST = withAuth(async ({ user, req }) => {
   }
   // Limit active sessions per user
   const active = db.prepare(`SELECT id FROM conversation_sessions WHERE user_id = ? AND status = 'active' ORDER BY started_at`).all(user.id) as Array<{ id: string }>;
-  const maxActive = Math.max(1, Number(limits.maxActiveConversations ?? 5));
+  const maxActive = Math.max(1, entitlements.maxActiveConversations);
   if (active.length >= maxActive) {
     const excess = active.slice(0, active.length - maxActive + 1);
     for (const oldest of excess) {
